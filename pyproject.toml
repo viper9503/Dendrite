@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dendrite"
+description = "Control panel for Razer audio gear on Linux: BlackShark V3 X HyperSpeed and Nommo Chroma"
+readme = "README.md"
+requires-python = ">=3.9"
+dynamic = ["version"]
+dependencies = []
+keywords = ["razer", "headset", "speakers", "hidraw", "pipewire", "equalizer", "rgb"]
+classifiers = [
+    "Environment :: Web Environment",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: System :: Hardware",
+]
+
+[project.urls]
+Homepage = "https://github.com/viper9503/Dendrite"
+Issues = "https://github.com/viper9503/Dendrite/issues"
+
+[project.scripts]
+dendrite = "dendrite.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "dendrite.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["dendrite*"]
+
+[tool.setuptools.package-data]
+dendrite = ["web/**/*"]

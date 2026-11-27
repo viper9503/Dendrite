@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Dendrite
-Comment=Control Razer Nommo Chroma and BlackShark V3 X HyperSpeed
+Comment=Control panel for Razer audio gear
 Exec=dendrite gui
-Icon=audio-headset
+Icon=dendrite
 Categories=Settings;HardwareSettings;AudioVideo;
 Terminal=false
