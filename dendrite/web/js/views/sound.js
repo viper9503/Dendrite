@@ -93,7 +93,22 @@ export function soundPage({ capabilities, section }) {
     ),
   );
 
-  frame.body.append(h("div.grid", {}, eqCard, surroundCard));
+  // -- sound follows the headset ---------------------------------------------------
+  const followSwitch = toggle({
+    label: "Follow the headset",
+    onChange: (enabled) => section.set({ follow_headset: enabled }, { immediate: true }),
+  });
+  const followRoute = h("p.card-note");
+  const followCard = card(
+    {
+      title: "Follow the headset",
+      note: "Sound moves to the headset when you switch it on, and back to the speakers when it goes off. This works while Dendrite is running; the tray icon keeps it running all the time.",
+      action: followSwitch,
+    },
+    followRoute,
+  );
+
+  frame.body.append(h("div.grid", {}, followCard, eqCard, surroundCard));
 
   // -- state -> screen ------------------------------------------------------------
   function update(view) {
@@ -107,12 +122,22 @@ export function soundPage({ capabilities, section }) {
     surroundSwitch.set(view.surround_enabled);
     surroundOutput.setOptions(view.sinks);
     surroundOutput.set(view.surround_sink);
+
+    // Which devices count as "the headset" and "the speakers" is decided by
+    // the two "Plays through" choices below; say so in plain words.
+    const named = (sink) => view.sinks?.find((option) => option.value === sink)?.label ?? "none";
+    followSwitch.set(view.follow_headset);
+    followRoute.textContent = `Headset: ${named(view.surround_sink)}. Speakers: ${named(view.eq_sink)}.`;
     if (document.activeElement !== hrir) hrir.value = view.surround_hrir ?? "";
   }
 
   function status(view) {
     if (view.present === false) return { text: "Unavailable" };
-    const active = [view.eq_enabled && "EQ", view.surround_enabled && "surround"].filter(Boolean);
+    const active = [
+      view.eq_enabled && "EQ",
+      view.surround_enabled && "surround",
+      view.follow_headset && "follows headset",
+    ].filter(Boolean);
     return active.length
       ? { text: `${active.join(" + ")} on`, tone: "good" }
       : { text: "No processing" };

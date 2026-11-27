@@ -78,6 +78,16 @@ class Sound(unittest.TestCase):
                          {"surround_hrir": "/music/room.wav", "surround_enabled": True})
         self.assertIn("/music/room.wav", out)
 
+    def test_follow_the_headset(self):
+        self.fake.state["follow_headset"] = False
+        code, out, _err = run("sound", "follow")
+        self.assertEqual((code, out.strip(), self.fake.applied), (0, "off", []))
+        code, out, _err = run("sound", "follow", "on")
+        self.assertEqual(self.fake.applied, [{"follow_headset": True}])
+        self.assertIn("Speakers while the headset is on", out)
+        code, _out, err = run("sound", "follow", "maybe")
+        self.assertEqual(code, 1)
+
     def test_wrong_number_of_gains(self):
         code, _out, err = run("sound", "eq", "1", "2")
         self.assertEqual(code, 1)
@@ -97,6 +107,7 @@ class Parser(unittest.TestCase):
                      "speakers light breathing ff0000 0000ff", "speakers light wave right",
                      "sound sinks", "sound eq off", "sound surround on",
                      "sound surround builtin", "sound surround x.wav --sink nommo",
+                     "sound follow on", "tray --autostart on",
                      "raw headset 18 80 00 01"):
             with self.subTest(line):
                 self.assertTrue(callable(parser.parse_args(line.split()).func))

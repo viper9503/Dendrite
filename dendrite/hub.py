@@ -92,6 +92,7 @@ class Hub:
         self._wake = {name: threading.Event() for name in controllers}
         self._read_now: set[str] = set()  # sections asked to be read in full
         self._threads: list[threading.Thread] = []
+        self._companions: list[Any] = []
         self._last_listener_seen = time.monotonic()
         self._had_listener = False
 
@@ -127,6 +128,20 @@ class Hub:
                 if self._store(name, fresh):
                     self._publish()
         return fresh
+
+    def poke(self, name: str) -> None:
+        """Ask a section's device whether it is there, and read it if that is news.
+
+        Much cheaper than a full read, so it can be done every few seconds
+        by something that only cares whether the device is on.
+        """
+        with self._locks[name]:
+            try:
+                alive = bool(self._controllers[name].alive())
+            except Exception:  # noqa: BLE001 - not answering is an answer
+                alive = False
+        if alive != self._usable(name):
+            self.refresh(name)
 
     def _read(self, name: str) -> State:
         """A section's state. A controller that fails reads as unavailable."""
@@ -228,6 +243,13 @@ class Hub:
             return self._had_listener
 
     # -- keeping up with the devices -------------------------------------------
+    def attach(self, companion) -> None:
+        """Add something that runs for as long as the hub does.
+
+        It gets start(hub) when the hub starts and stop() when it stops.
+        """
+        self._companions.append(companion)
+
     def start(self) -> None:
         """Begin following the devices, one thread per section.
 
@@ -242,10 +264,14 @@ class Hub:
                 thread = threading.Thread(target=job, args=(name,), daemon=True)
                 thread.start()
                 self._threads.append(thread)
+        for companion in self._companions:
+            companion.start(self)
 
     def stop(self) -> None:
         self._stop.set()
         self._wake_all()
+        for companion in self._companions:
+            companion.stop()
 
     def _wake_all(self) -> None:
         for event in self._wake.values():

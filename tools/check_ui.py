@@ -257,6 +257,13 @@ def check_sound(run: Run) -> None:
     page.wait(0.4)
     check("a head model of your own can be set", run.state("sound")["surround_hrir"] == "/music/room.wav")
 
+    page.click('button[aria-label="Follow the headset"]')
+    page.wait(0.4)
+    check("following the headset is a switch", run.state("sound")["follow_headset"] is True)
+    check("and says which outputs count as headset and speakers",
+          "Headset: BlackShark V3 X Analog Stereo. Speakers: Nommo Chroma Analog Stereo."
+          in page.text(PAGE))
+
     controller = run.hub._controllers["sound"]
     apply_now = controller.apply
 

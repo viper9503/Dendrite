@@ -237,10 +237,14 @@ def cmd_sound(args) -> None:
             print(f"{name:<70} {description}")
         return
 
+    # The setting each action switches on and off.
+    switch = {"follow": "follow_headset"}.get(action, f"{action}_enabled")
     changes = {}
     first = values[0].lower() if values else None
+    if action == "follow" and first not in (None, "on", "off"):
+        raise ValueError("expected 'on' or 'off'")
     if first in ("on", "off"):
-        changes[f"{action}_enabled"] = first == "on"
+        changes[switch] = first == "on"
     elif first == "builtin" and action == "surround":
         changes = {"surround_hrir": "", "surround_enabled": True}
     elif values and action == "eq":
@@ -251,7 +255,7 @@ def cmd_sound(args) -> None:
                    "eq_bass": args.bass, "eq_enabled": True}
     elif values:
         changes = {"surround_hrir": values[0], "surround_enabled": True}
-    if changes and args.sink:
+    if changes and args.sink and action != "follow":
         changes[f"{action}_sink"] = _resolve_sink(args.sink)
     if changes:
         controller.apply(changes)
@@ -259,10 +263,15 @@ def cmd_sound(args) -> None:
     state = controller.read()
     if not state["present"]:
         raise sound.SoundError(state["problem"])
-    if not state[f"{action}_enabled"]:
+    if not state[switch]:
         print("off")
         return
     labels = {sink["value"]: sink["label"] for sink in state["sinks"]}
+    if action == "follow":
+        print(f"on: {labels.get(state['surround_sink'], 'no headset output')} "
+              f"while the headset is on, "
+              f"{labels.get(state['eq_sink'], 'no speaker output')} otherwise")
+        return
     output = labels.get(state[f"{action}_sink"], state[f"{action}_sink"])
     if action == "eq":
         gains = [round(gain) if gain == round(gain) else gain
@@ -400,8 +409,9 @@ def build_parser() -> argparse.ArgumentParser:
                "dendrite sound eq off | "
                "dendrite sound surround on | "
                "dendrite sound surround ~/hrir.wav (your own head model) | "
-               "dendrite sound surround builtin (back to the built-in one)")
-    snd.add_argument("action", choices=["sinks", "eq", "surround"])
+               "dendrite sound surround builtin (back to the built-in one) | "
+               "dendrite sound follow on (sound moves with the headset)")
+    snd.add_argument("action", choices=["sinks", "eq", "surround", "follow"])
     snd.add_argument("values", nargs="*")
     snd.add_argument("--sink", help="part of the name of the output to play "
                                     "through (see 'dendrite sound sinks')")

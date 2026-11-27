@@ -188,6 +188,47 @@ class HubFailures(unittest.TestCase):
 
 
 
+class Poking(unittest.TestCase):
+    """Asking a device whether it is there, without reading everything."""
+
+    def setUp(self):
+        from dendrite.hub import Hub
+        self.device = mock.Mock()
+        self.device.read.side_effect = lambda: {"present": True, "online": self.on}
+        self.device.alive.side_effect = lambda: self.on
+        self.on = True
+        self.hub = Hub({"headset": self.device})
+        self.hub.refresh()
+        self.device.read.reset_mock()
+
+    def test_reads_in_full_only_when_presence_changed(self):
+        self.hub.poke("headset")
+        self.device.read.assert_not_called()         # still there
+        self.on = False
+        self.hub.poke("headset")
+        self.assertEqual(self.device.read.call_count, 1)   # gone: read once
+        self.assertFalse(self.hub.state()["headset"]["online"])
+        self.hub.poke("headset")
+        self.assertEqual(self.device.read.call_count, 1)   # still gone
+        self.on = True
+        self.hub.poke("headset")
+        self.assertTrue(self.hub.state()["headset"]["online"])
+
+    def test_a_device_that_cannot_answer_counts_as_gone(self):
+        self.device.alive.side_effect = OSError("unplugged")
+        self.on = False
+        self.hub.poke("headset")
+        self.assertFalse(self.hub.state()["headset"]["online"])
+
+    def test_companions_start_and_stop_with_the_hub(self):
+        companion = mock.Mock()
+        self.hub.attach(companion)
+        self.hub.start()
+        companion.start.assert_called_once_with(self.hub)
+        self.hub.stop()
+        companion.stop.assert_called_once_with()
+
+
 class Following(unittest.TestCase):
     """How each section is kept up to date, depending on who is looking at what.
 
@@ -474,6 +515,14 @@ class SoundSettings(unittest.TestCase):
             with self.subTest(key), self.assertRaisesRegex(ValueError, "no such output"):
                 self.controller.apply({key: 'x"\n} context.exec = [ ]'})
         self.assertEqual(self.calls, [])
+
+    def test_following_the_headset_is_a_remembered_switch(self):
+        self.assertIs(self.controller.read()["follow_headset"], False)
+        self.controller.apply({"follow_headset": True})
+        self.assertIs(self.controller.read()["follow_headset"], True)
+        self.assertEqual(self.calls, [])  # the switch alone moves nothing
+        with self.assertRaises(ValueError):
+            self.controller.apply({"follow_headset": "yes"})
 
     def test_only_what_was_chosen_is_remembered(self):
         self.controller.apply({"eq_bass": 4})

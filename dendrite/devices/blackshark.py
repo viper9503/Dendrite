@@ -60,6 +60,9 @@ STATUS_NEW, STATUS_BUSY, STATUS_OK, STATUS_FAIL, STATUS_TIMEOUT, \
     STATUS_UNSUPPORTED = range(6)
 
 POLL_DELAYS = (0.02, 0.03, 0.04, 0.04, 0.05, 0.05, 0.06, 0.06)
+# A linked headset answers on the first poll or two, so asking whether it
+# is there need not wait as long as a command that has to get through.
+LINK_CHECK_DELAYS = POLL_DELAYS[:3]
 
 
 class ProtocolError(HidError):
@@ -146,7 +149,7 @@ class BlackShark:
         self.close()
 
     def exchange(self, cmd_class: int, cmd_id: int, args: bytes = b"",
-                 min_args: int = 0) -> bytes:
+                 min_args: int = 0, delays=POLL_DELAYS) -> bytes:
         """Send a command, return the reply's argument bytes."""
         last_error = "no reply"
         with self.dev.locked():
@@ -155,7 +158,7 @@ class BlackShark:
                 request = build_report(self._tid, cmd_class, cmd_id, args)
                 self.dev.set_feature(request)
                 busy = False
-                for delay in POLL_DELAYS:
+                for delay in delays:
                     time.sleep(delay)
                     reply = self.dev.get_feature(REPORT_ID, REPORT_LEN)
                     if (len(reply) < REPORT_LEN or reply[0] != REPORT_ID
@@ -205,6 +208,19 @@ class BlackShark:
         return f"{data[0]}.{data[1]}.{data[2]}"
 
     # -- power --------------------------------------------------------------
+    def linked(self) -> bool:
+        """Whether the headset is on and within reach of its dongle.
+
+        One command, answered within a tenth of a second either way, so it
+        can be asked every few seconds.
+        """
+        try:
+            self.exchange(CLASS_POWER, 0x80, b"\x00\x00", 2,
+                          delays=LINK_CHECK_DELAYS)
+        except NotLinked:
+            return False
+        return True
+
     def battery(self) -> int | None:
         """Battery percent, or None while the headset is off/unlinked."""
         try:

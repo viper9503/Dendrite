@@ -251,6 +251,14 @@ class HeadsetController:
         except HidError:
             return None
 
+    def alive(self) -> bool:
+        """Whether the headset is switched on, asked as cheaply as possible."""
+        try:
+            with self._link.use() as headset:
+                return headset.linked()
+        except HidError:
+            return False
+
     def events(self, stop: threading.Event) -> Iterator[State]:
         # The headset announces battery, mute, link and sidetone changes.
         # Their layouts are unconfirmed, so each one just asks for a re-read.
@@ -354,6 +362,7 @@ class SoundController:
         Setting("surround_sink", text),
         Setting("surround_hrir", text),
         Setting("surround_enabled", boolean),
+        Setting("follow_headset", boolean),
     )
     # What is kept in the config file, with the value used until it is set.
     REMEMBERED = {
@@ -362,6 +371,7 @@ class SoundController:
         "eq_bass": 0.0,
         "surround_sink": None,
         "surround_hrir": "",
+        "follow_headset": False,
     }
     # Until the user picks an output, aim each feature at the device it suits.
     PREFERRED_OUTPUT = {"eq_sink": "nommo", "surround_sink": "blackshark"}
@@ -526,9 +536,12 @@ def check_head_model(path: str | None) -> None:
 
 
 def build_hub() -> Hub:
+    from .switching import OutputSwitcher
     controllers: dict[str, Controller] = {
         "headset": HeadsetController(),
         "speakers": SpeakersController(),
         "sound": SoundController(),
     }
-    return Hub(controllers)
+    hub = Hub(controllers)
+    hub.attach(OutputSwitcher())
+    return hub

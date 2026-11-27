@@ -1,6 +1,7 @@
 """Packet building, checked against bytes captured from Razer Synapse."""
 
 import unittest
+from unittest import mock
 
 from dendrite.devices import blackshark as bs
 from dendrite.devices import nommo as nm
@@ -33,6 +34,48 @@ class BlackSharkPackets(unittest.TestCase):
     def test_gain_round_trip(self):
         for db in range(-bs.EQ_DB_MAX, bs.EQ_DB_MAX + 1):
             self.assertEqual(bs._decode_db(bs._encode_db(db)), db)
+
+
+class FakeDongle:
+    """A hidraw device that answers every command the same way."""
+
+    def __init__(self, status):
+        self.status = status
+        self.request = None
+        self.polls = 0
+        self.info = None
+
+    def locked(self):
+        import contextlib
+        return contextlib.nullcontext()
+
+    def set_feature(self, data):
+        self.request = bytes(data)
+
+    def get_feature(self, report_id, length):
+        self.polls += 1
+        reply = bytearray(self.request)
+        reply[1] = self.status
+        reply[6] = 2
+        reply[9:11] = (0xFF, 0xFF) if self.status == bs.STATUS_BUSY else (0x00, 0x50)
+        reply[62] = bs.checksum(reply)
+        return bytes(reply)
+
+
+class BlackSharkLink(unittest.TestCase):
+    def test_a_headset_that_answers_is_linked(self):
+        dongle = FakeDongle(bs.STATUS_OK)
+        with mock.patch("time.sleep"):
+            self.assertTrue(bs.BlackShark(dongle).linked())
+        self.assertEqual(dongle.polls, 1)
+
+    def test_a_dongle_alone_keeps_saying_busy(self):
+        dongle = FakeDongle(bs.STATUS_BUSY)
+        with mock.patch("time.sleep"):
+            self.assertFalse(bs.BlackShark(dongle).linked())
+        # The question is given up quickly: a few polls, not the full wait.
+        self.assertEqual(dongle.polls, len(bs.LINK_CHECK_DELAYS))
+        self.assertLess(len(bs.LINK_CHECK_DELAYS), len(bs.POLL_DELAYS))
 
 
 class NommoPackets(unittest.TestCase):

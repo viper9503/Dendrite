@@ -36,6 +36,9 @@ class DemoController:
         self.reads["full"] += 1
         return copy.deepcopy(self._state)
 
+    def alive(self) -> bool:
+        return self._state.get("present") is not False and self._state.get("online") is not False
+
     def watch(self) -> State | None:
         if self._state.get("online") is False:
             return None
@@ -101,7 +104,7 @@ def build_demo_hub() -> Hub:
         "eq_gains": [5.0, 4.0, 2.0, 0.0, -1.0, 0.0, 1.0, 2.0, 3.0, 2.0],
         "eq_bass": 3.0,
         "surround_enabled": False, "surround_sink": "demo_headset",
-        "surround_hrir": "",
+        "surround_hrir": "", "follow_headset": False,
     }
     controllers: dict[str, Controller] = {
         "headset": DemoController(
