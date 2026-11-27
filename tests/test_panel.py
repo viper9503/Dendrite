@@ -29,8 +29,9 @@ class ParseChanges(unittest.TestCase):
             {"sidetone": 7.5}, {"sidetone": True}, {"dnd": 1},
             {"eq_preset": "loud"}, {"eq_bands": [0] * 9},
             {"eq_bands": [0] * 9 + [7]}, {"eq_bands": "flat"},
-            {"auto_off_minutes": 0}, {"auto_off_minutes": 20},
-            {"auto_off_minutes": True}, {"eq_preset": "custom"},
+            {"auto_off_minutes": 0}, {"auto_off_minutes": 4},
+            {"auto_off_minutes": 15.0}, {"auto_off_minutes": True},
+            {"eq_preset": "custom"}, {"eq_preset": 1},
             {"made_up": 1},
         ]
         for changes in bad:

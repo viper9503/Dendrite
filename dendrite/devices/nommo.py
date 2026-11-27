@@ -11,6 +11,7 @@ preset command (class 0x08, id 0x02) was read from Synapse 4's logs.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 
@@ -95,15 +96,19 @@ class Lighting:
 
     @classmethod
     def parse(cls, data: bytes) -> Lighting:
-        """Decode a reply to the 'get effect' command (after the LED id)."""
+        """Decode a reply to the 'get effect' command (after the LED id).
+
+        Anything this module cannot represent (a custom frame, a reply cut
+        short, an effect added by newer firmware) reads as "off".
+        """
+        data = bytes(data).ljust(4 + 3 * 2, b"\x00")
         effect = EFFECT_NAMES.get(data[0])
-        if effect is None:
-            # A custom frame or something newer than this module knows.
-            return cls("off")
         if effect == "wave":
             return cls(effect, direction=WAVE_DIRECTION_NAMES.get(data[1], "left"))
-        low, high = EFFECT_COLORS[effect]
+        low, high = EFFECT_COLORS.get(effect, (0, 0))
         count = min(data[3], high)
+        if effect is None or count < low:
+            return cls("off")
         colors = tuple(
             (data[4 + 3 * i], data[5 + 3 * i], data[6 + 3 * i])
             for i in range(count))
@@ -127,13 +132,11 @@ def build_report(transaction_id: int, cmd_class: int, cmd_id: int,
 
 def parse_color(text: str) -> Color:
     """'#rrggbb' or 'rrggbb' -> (r, g, b)."""
-    text = text.strip().lstrip("#")
-    if len(text) != 6:
+    match = re.fullmatch(r"#?([0-9a-fA-F]{6})", text.strip())
+    if not match:
         raise ValueError("color must be RRGGBB")
-    try:
-        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
-    except ValueError:
-        raise ValueError("color must be RRGGBB") from None
+    digits = match.group(1)
+    return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4))
 
 
 def format_color(color: Color) -> str:
@@ -178,7 +181,7 @@ class Nommo:
         self.close()
 
     def exchange(self, cmd_class: int, cmd_id: int, data_size: int,
-                 args: bytes = b"") -> bytes:
+                 args: bytes = b"", min_args: int = 0) -> bytes:
         """Send a command, return the reply's argument bytes."""
         last_error = "no reply"
         with self.dev.locked():
@@ -199,6 +202,9 @@ class Nommo:
                         continue
                     status = reply[0]
                     if status == STATUS_OK:
+                        if reply[5] < min_args:
+                            last_error = "reply too short"
+                            continue
                         return bytes(reply[8:8 + reply[5]])
                     if status == STATUS_FAIL:
                         raise ProtocolError(
@@ -214,8 +220,8 @@ class Nommo:
                     last_error = "device busy"
         raise ProtocolError(f"{cmd_class:02x}/{cmd_id:02x}: {last_error}")
 
-    def _led_command(self, cmd_id: int, data_size: int,
-                     args: bytes = b"") -> bytes:
+    def _led_command(self, cmd_id: int, data_size: int, args: bytes = b"",
+                     min_reply: int = 0) -> bytes:
         """Run a lighting command; returns the reply after the LED id.
 
         Discovers which LED id the device takes on first use.
@@ -225,7 +231,8 @@ class Nommo:
         for led in candidates:
             try:
                 reply = self.exchange(CLASS_LIGHTING, cmd_id, data_size,
-                                      bytes([VARSTORE, led]) + args)
+                                      bytes([VARSTORE, led]) + args,
+                                      min_args=2 + min_reply)
                 self._led = led
                 return reply[2:]
             except ProtocolError as exc:
@@ -238,12 +245,13 @@ class Nommo:
         return "".join(chr(b) for b in data if 0x20 <= b < 0x7F)
 
     def firmware(self) -> str:
-        data = self.exchange(CLASS_INFO, 0x81, 0x02)
+        data = self.exchange(CLASS_INFO, 0x81, 0x02, min_args=2)
         return f"{data[0]}.{data[1]}"
 
     # -- sound --------------------------------------------------------------
     def eq_preset(self) -> str:
-        value = self.exchange(CLASS_SOUND, 0x82, 0x02, bytes([VARSTORE]))[1]
+        value = self.exchange(
+            CLASS_SOUND, 0x82, 0x02, bytes([VARSTORE]), min_args=2)[1]
         return EQ_PRESET_NAMES.get(value, f"unknown({value})")
 
     def set_eq_preset(self, name: str) -> None:
@@ -253,7 +261,7 @@ class Nommo:
     # -- lighting -----------------------------------------------------------
     def brightness(self) -> int:
         """Brightness in percent."""
-        return round(self._led_command(0x84, 0x03)[0] * 100 / 255)
+        return round(self._led_command(0x84, 0x03, min_reply=1)[0] * 100 / 255)
 
     def set_brightness(self, percent: int) -> None:
         if not 0 <= percent <= 100:

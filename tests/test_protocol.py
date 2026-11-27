@@ -76,6 +76,22 @@ class NommoLighting(unittest.TestCase):
                 reply = lighting.arguments() + bytes(10)
                 self.assertEqual(nm.Lighting.parse(reply), lighting)
 
+    def test_odd_replies_never_raise(self):
+        off = nm.Lighting("off")
+        odd = {
+            "empty": (b"", off),
+            "static without a color": (bytes([1, 0, 0, 0]), off),
+            "custom frame": (bytes([8, 0, 0, 0]), off),
+            "unknown effect": (bytes([0x77, 1, 2, 3, 4, 5, 6]), off),
+            "cut short": (bytes([2, 2]), nm.Lighting("breathing")),
+            "more colors than the effect has": (
+                bytes([1, 0, 0, 9, 1, 2, 3, 4, 5, 6]),
+                nm.Lighting("static", ((1, 2, 3),))),
+        }
+        for name, (reply, expected) in odd.items():
+            with self.subTest(name):
+                self.assertEqual(nm.Lighting.parse(reply), expected)
+
     def test_rejects_wrong_color_count(self):
         with self.assertRaisesRegex(ValueError, "one color"):
             nm.Lighting("static")
@@ -94,7 +110,7 @@ class NommoLighting(unittest.TestCase):
         self.assertEqual(nm.parse_color("#FF8800"), (255, 136, 0))
         self.assertEqual(nm.parse_color("ff8800"), (255, 136, 0))
         self.assertEqual(nm.format_color((255, 136, 0)), "#ff8800")
-        for bad in ("", "#fff", "gggggg", "#ff88001"):
+        for bad in ("", "#fff", "gggggg", "#ff88001", "-f-f-f", "+1+2+3", "##ff8800"):
             with self.subTest(bad), self.assertRaises(ValueError):
                 nm.parse_color(bad)
 

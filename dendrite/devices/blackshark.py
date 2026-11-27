@@ -48,6 +48,7 @@ VOICE_PROMPT_MIC_MUTE = 0x00
 # Synapse offers these; the headset refuses anything under five minutes.
 AUTO_OFF_MINUTES = (15, 30, 45, 60)
 AUTO_OFF_MIN_SECONDS = 300
+AUTO_OFF_MAX_SECONDS = 0xFFFE  # two bytes on the wire; 0xFFFF means unlinked
 
 STATUS_NEW, STATUS_BUSY, STATUS_OK, STATUS_FAIL, STATUS_TIMEOUT, \
     STATUS_UNSUPPORTED = range(6)
@@ -212,10 +213,10 @@ class BlackShark:
         return seconds
 
     def set_auto_off_seconds(self, seconds: int) -> None:
-        if not AUTO_OFF_MIN_SECONDS <= seconds < 0xFFFF:
+        if not AUTO_OFF_MIN_SECONDS <= seconds <= AUTO_OFF_MAX_SECONDS:
             raise ValueError(
-                f"auto power-off must be {AUTO_OFF_MIN_SECONDS // 60} "
-                f"minutes or more")
+                f"auto power-off must be {AUTO_OFF_MIN_SECONDS // 60} to "
+                f"{AUTO_OFF_MAX_SECONDS // 60} minutes")
         self._set(CLASS_POWER, 0x03, bytes([seconds >> 8, seconds & 0xFF]))
 
     # -- equalizer ----------------------------------------------------------

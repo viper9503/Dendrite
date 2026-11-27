@@ -44,14 +44,12 @@ def number(low: float, high: float) -> Callable[[Any], float]:
     return parse
 
 
-def choice(allowed) -> Callable[[Any], Any]:
+def choice(allowed) -> Callable[[Any], str]:
     allowed = tuple(allowed)
 
-    def parse(value: Any) -> Any:
-        # bool is an int in Python; do not let true pass for 1.
-        if isinstance(value, bool) or value not in allowed:
-            raise ValueError(
-                f"expected one of: {', '.join(map(str, allowed))}")
+    def parse(value: Any) -> str:
+        if not isinstance(value, str) or value not in allowed:
+            raise ValueError(f"expected one of: {', '.join(allowed)}")
         return value
     return parse
 
@@ -133,7 +131,9 @@ class HeadsetController:
         Setting("mic_mute_prompt", boolean,
                 lambda dev, v: dev.set_mic_mute_prompt(v)),
         Setting("dnd", boolean, lambda dev, v: dev.set_dnd(v)),
-        Setting("auto_off_minutes", choice(bs.AUTO_OFF_MINUTES),
+        Setting("auto_off_minutes",
+                integer(bs.AUTO_OFF_MIN_SECONDS // 60,
+                        bs.AUTO_OFF_MAX_SECONDS // 60),
                 lambda dev, v: dev.set_auto_off_seconds(v * 60)),
         Setting("auto_off_enabled", boolean,
                 lambda dev, v: dev.set_auto_off_enabled(v)),
