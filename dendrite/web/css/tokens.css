@@ -1,0 +1,93 @@
+/* Design tokens. Dark is the default. js/theme.js sets data-theme on <html>
+   before first paint, from the saved choice or the system preference. */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, from the page background upwards */
+  --bg: #0a0c11;
+  --bg-rail: #0d1016;
+  --surface: #13171f;
+  --surface-2: #1a1f2a;
+  --surface-3: #242b39;
+  --line: rgb(255 255 255 / 0.07);
+  --line-strong: rgb(255 255 255 / 0.14);
+
+  /* Text */
+  --text: #e9ecf3;
+  --text-2: #a3abbb;
+  --text-3: #6d7688;
+
+  /* Accent: the "signal" color */
+  --accent: #ff8a4c;
+  --accent-hover: #ffa06d;
+  --accent-ink: #1d0f06;
+  --accent-soft: rgb(255 138 76 / 0.14);
+  --accent-glow: rgb(255 138 76 / 0.35);
+
+  /* Status */
+  --good: #4fd98a;
+  --warn: #f6c453;
+  --bad: #ff6b6b;
+  --good-soft: rgb(79 217 138 / 0.14);
+  --warn-soft: rgb(246 196 83 / 0.14);
+  --bad-soft: rgb(255 107 107 / 0.14);
+
+  --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.3);
+  --knob: #f4f6fa;
+
+  /* Type */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans",
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", "Cascadia Code",
+    Menlo, Consolas, monospace;
+  --text-xs: 0.6875rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 2rem;
+
+  /* Shape and rhythm */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --rail-width: 256px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f4f7;
+  --bg-rail: #ebedf2;
+  --surface: #ffffff;
+  --surface-2: #f1f3f7;
+  --surface-3: #e3e7ee;
+  --line: rgb(16 24 40 / 0.09);
+  --line-strong: rgb(16 24 40 / 0.18);
+  --text: #141821;
+  --text-2: #4a5466;
+  --text-3: #7b8597;
+  --accent: #e5560b;
+  --accent-hover: #c94a08;
+  --accent-ink: #ffffff;
+  --accent-soft: rgb(229 86 11 / 0.1);
+  --accent-glow: rgb(229 86 11 / 0.22);
+  --good: #1a9e55;
+  --warn: #b7791f;
+  --bad: #d63939;
+  --good-soft: rgb(26 158 85 / 0.12);
+  --warn-soft: rgb(183 121 31 / 0.12);
+  --bad-soft: rgb(214 57 57 / 0.1);
+  --shadow-pop: 0 12px 32px rgb(16 24 40 / 0.14),
+    0 2px 6px rgb(16 24 40 / 0.08);
+  --knob: #ffffff;
+}

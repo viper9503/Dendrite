@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dendrite</title>
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="css/tokens.css" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/controls.css" />
+    <link rel="stylesheet" href="css/widgets.css" />
+    <script src="js/theme.js"></script>
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="rail">
+        <div class="rail-inner">
+          <div class="brand" id="brand"><span>Dendrite</span></div>
+          <nav class="nav" id="nav" aria-label="Devices"></nav>
+          <div class="rail-foot">
+            <span class="version mono" id="version"></span>
+            <button class="button quiet icon" id="theme-toggle" type="button"
+                    aria-label="Switch between light and dark"></button>
+          </div>
+        </div>
+      </aside>
+      <main class="main" id="main" tabindex="-1">
+        <noscript>Dendrite's control panel needs JavaScript.</noscript>
+      </main>
+    </div>
+    <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  </body>
+</html>
