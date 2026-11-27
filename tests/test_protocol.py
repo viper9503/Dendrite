@@ -1,0 +1,103 @@
+"""Packet building, checked against bytes captured from Razer Synapse."""
+
+import unittest
+
+from dendrite.devices import blackshark as bs
+from dendrite.devices import nommo as nm
+
+
+class BlackSharkPackets(unittest.TestCase):
+    def test_get_eq_preset(self):
+        report = bs.build_report(0x0E, 0x18, 0x80, b"\x00\x01")
+        self.assertEqual(len(report), 64)
+        self.assertEqual(report[:11].hex(), "07000e0000000218800001")
+        self.assertEqual(report[62], 0x9B)
+
+    def test_set_eq_preset(self):
+        report = bs.build_report(0x0F, 0x18, 0x00, bytes([0, 1, 0, 1]))
+        self.assertEqual(report[:13].hex(), "07000f00000004180000010001")
+        self.assertEqual(report[62], 0x1C)
+
+    def test_set_auto_power_off_900_seconds(self):
+        report = bs.build_report(0x00, 0x07, 0x03, bytes([0x03, 0x84]))
+        self.assertEqual(report[:11].hex(), "0700000000000207030384")
+        self.assertEqual(report[62], 0x81)
+
+    def test_eq_gain_encoding_is_sign_and_magnitude(self):
+        raw = bytes.fromhex("000181010202020000020201")
+        self.assertEqual([bs._decode_db(b) for b in raw[2:]],
+                         [-1, 1, 2, 2, 2, 0, 0, 2, 2, 1])
+        self.assertEqual(bytes(bs._encode_db(db) for db in (-6, -1, 0, 6)),
+                         bytes([0x86, 0x81, 0x00, 0x06]))
+
+    def test_gain_round_trip(self):
+        for db in range(-bs.EQ_DB_MAX, bs.EQ_DB_MAX + 1):
+            self.assertEqual(bs._decode_db(bs._encode_db(db)), db)
+
+
+class NommoPackets(unittest.TestCase):
+    def test_set_eq_preset(self):
+        report = nm.build_report(0x04, 0x08, 0x02, 0x02, bytes([1, 0]))
+        self.assertEqual(len(report), 90)
+        self.assertEqual(report[:10].hex(), "00040000000208020100")
+        self.assertEqual(report[88], 0x09)
+
+    def test_static_effect(self):
+        args = bytes([nm.VARSTORE, 0x05]) + nm.Lighting(
+            "static", ((0xFF, 0, 0),)).arguments()
+        report = nm.build_report(0x3F, 0x0F, 0x02, 0x09, args)
+        self.assertEqual(report[:17].hex(), "003f000000090f02010501000001ff0000")
+
+
+class NommoLighting(unittest.TestCase):
+    # Effect arguments as they follow the LED id on the wire.
+    CASES = {
+        "off": (nm.Lighting("off"), "00"),
+        "static": (nm.Lighting("static", ((255, 85, 0),)), "01000001ff5500"),
+        "breathing, random": (nm.Lighting("breathing"), "02"),
+        "breathing, one color": (
+            nm.Lighting("breathing", ((1, 2, 3),)), "02010001010203"),
+        "breathing, two colors": (
+            nm.Lighting("breathing", ((0, 229, 200), (191, 90, 242))),
+            "0202000200e5c8bf5af2"),
+        "spectrum": (nm.Lighting("spectrum"), "03"),
+        "wave": (nm.Lighting("wave", direction="right"), "040228"),
+    }
+
+    def test_arguments(self):
+        for name, (lighting, expected) in self.CASES.items():
+            with self.subTest(name):
+                self.assertEqual(lighting.arguments().hex(), expected)
+
+    def test_parse_reverses_arguments(self):
+        for name, (lighting, _expected) in self.CASES.items():
+            with self.subTest(name):
+                # The device pads its reply with zeros.
+                reply = lighting.arguments() + bytes(10)
+                self.assertEqual(nm.Lighting.parse(reply), lighting)
+
+    def test_rejects_wrong_color_count(self):
+        with self.assertRaisesRegex(ValueError, "one color"):
+            nm.Lighting("static")
+        with self.assertRaisesRegex(ValueError, "no colors"):
+            nm.Lighting("spectrum", ((1, 2, 3),))
+        with self.assertRaisesRegex(ValueError, "up to 2"):
+            nm.Lighting("breathing", ((1, 2, 3),) * 3)
+
+    def test_rejects_unknown_effect_and_direction(self):
+        with self.assertRaises(ValueError):
+            nm.Lighting("disco")
+        with self.assertRaises(ValueError):
+            nm.Lighting("wave", direction="up")
+
+    def test_color_text(self):
+        self.assertEqual(nm.parse_color("#FF8800"), (255, 136, 0))
+        self.assertEqual(nm.parse_color("ff8800"), (255, 136, 0))
+        self.assertEqual(nm.format_color((255, 136, 0)), "#ff8800")
+        for bad in ("", "#fff", "gggggg", "#ff88001"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                nm.parse_color(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

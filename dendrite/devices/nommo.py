@@ -9,28 +9,44 @@ Lighting commands follow openrazer (extended matrix, class 0x0F). The EQ
 preset command (class 0x08, id 0x02) was read from Synapse 4's logs.
 """
 
+from __future__ import annotations
+
 import time
+from dataclasses import dataclass
 
 from ..hidraw import DeviceNotFound, HidDevice, HidError, enumerate_devices
 
 PID = 0x0517
 REPORT_LEN = 90
 
-VARSTORE = 0x01
+VARSTORE = 0x01  # write to the device's own memory, so settings persist
 # openrazer addresses LED 0x00, Synapse uses 0x05 (backlight); try both.
 LED_IDS = (0x00, 0x05)
+
+CLASS_INFO = 0x00
+CLASS_SOUND = 0x08
+CLASS_LIGHTING = 0x0F
 
 EQ_PRESETS = {"default": 0, "game": 1, "music": 2, "movie": 3}
 EQ_PRESET_NAMES = {v: k for k, v in EQ_PRESETS.items()}
 
-EFFECTS = ("off", "static", "breathing", "spectrum", "wave")
-EFFECT_IDS = {0: "off", 1: "static", 2: "breathing", 3: "spectrum", 4: "wave"}
+EFFECT_IDS = {"off": 0, "static": 1, "breathing": 2, "spectrum": 3, "wave": 4}
+EFFECT_NAMES = {v: k for k, v in EFFECT_IDS.items()}
+EFFECTS = tuple(EFFECT_IDS)
+# How many colors each effect accepts: (fewest, most). Breathing with no
+# color picks random ones.
+EFFECT_COLORS = {"off": (0, 0), "static": (1, 1), "breathing": (0, 2),
+                 "spectrum": (0, 0), "wave": (0, 0)}
 WAVE_DIRECTIONS = {"left": 1, "right": 2}
+WAVE_DIRECTION_NAMES = {v: k for k, v in WAVE_DIRECTIONS.items()}
+WAVE_SPEED = 0x28
 
 STATUS_NEW, STATUS_BUSY, STATUS_OK, STATUS_FAIL, STATUS_TIMEOUT, \
     STATUS_UNSUPPORTED = range(6)
 
 POLL_DELAYS = (0.001, 0.002, 0.005, 0.01, 0.02, 0.04)
+
+Color = tuple[int, int, int]
 
 
 class ProtocolError(HidError):
@@ -41,7 +57,61 @@ class NotSupported(ProtocolError):
     pass
 
 
-def build_report(transaction_id, cmd_class, cmd_id, data_size, args=b""):
+@dataclass(frozen=True)
+class Lighting:
+    """What the base rings are doing."""
+
+    effect: str
+    colors: tuple[Color, ...] = ()
+    direction: str = "left"  # only used by "wave"
+
+    def __post_init__(self):
+        if self.effect not in EFFECT_IDS:
+            raise ValueError(f"effect must be one of: {', '.join(EFFECTS)}")
+        low, high = EFFECT_COLORS[self.effect]
+        if not low <= len(self.colors) <= high:
+            if high == 0:
+                wanted = "no colors"
+            elif low == high:
+                wanted = "one color" if high == 1 else f"{high} colors"
+            else:
+                wanted = f"up to {high} colors"
+            raise ValueError(f"{self.effect} takes {wanted}")
+        if self.direction not in WAVE_DIRECTIONS:
+            raise ValueError("direction must be left or right")
+
+    def arguments(self) -> bytes:
+        """Effect id and parameters, as they follow the LED id on the wire."""
+        effect = EFFECT_IDS[self.effect]
+        if self.effect == "wave":
+            return bytes([effect, WAVE_DIRECTIONS[self.direction], WAVE_SPEED])
+        if not self.colors:
+            return bytes([effect])
+        count = len(self.colors)
+        # Breathing has a mode byte (1 = one color, 2 = two); static has none.
+        mode = count if self.effect == "breathing" else 0
+        rgb = b"".join(bytes(color) for color in self.colors)
+        return bytes([effect, mode, 0, count]) + rgb
+
+    @classmethod
+    def parse(cls, data: bytes) -> Lighting:
+        """Decode a reply to the 'get effect' command (after the LED id)."""
+        effect = EFFECT_NAMES.get(data[0])
+        if effect is None:
+            # A custom frame or something newer than this module knows.
+            return cls("off")
+        if effect == "wave":
+            return cls(effect, direction=WAVE_DIRECTION_NAMES.get(data[1], "left"))
+        low, high = EFFECT_COLORS[effect]
+        count = min(data[3], high)
+        colors = tuple(
+            (data[4 + 3 * i], data[5 + 3 * i], data[6 + 3 * i])
+            for i in range(count))
+        return cls(effect, colors)
+
+
+def build_report(transaction_id: int, cmd_class: int, cmd_id: int,
+                 data_size: int, args: bytes = b"") -> bytes:
     report = bytearray(REPORT_LEN)
     report[1] = transaction_id & 0xFF
     report[5] = data_size
@@ -55,21 +125,29 @@ def build_report(transaction_id, cmd_class, cmd_id, data_size, args=b""):
     return bytes(report)
 
 
-def parse_color(text):
+def parse_color(text: str) -> Color:
+    """'#rrggbb' or 'rrggbb' -> (r, g, b)."""
     text = text.strip().lstrip("#")
     if len(text) != 6:
-        raise ValueError("colour must be RRGGBB")
-    return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+        raise ValueError("color must be RRGGBB")
+    try:
+        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        raise ValueError("color must be RRGGBB") from None
+
+
+def format_color(color: Color) -> str:
+    return "#%02x%02x%02x" % tuple(color)
 
 
 class Nommo:
-    def __init__(self, device):
+    def __init__(self, device: HidDevice):
         self.dev = device
         self._tid = 0x1F
         self._led = None
 
     @classmethod
-    def open(cls):
+    def open(cls) -> Nommo:
         nodes = enumerate_devices(pids=(PID,))
         if not nodes:
             raise DeviceNotFound("Razer Nommo Chroma not found")
@@ -83,14 +161,14 @@ class Nommo:
                 last = exc
                 continue
             try:
-                speaker.exchange(0x00, 0x82, 0x16)  # serial number
+                speaker.serial()
                 return speaker
             except HidError as exc:
                 last = exc
                 speaker.close()
-        raise HidError("Nommo Chroma found but not answering: %s" % last)
+        raise HidError(f"Nommo Chroma found but not answering: {last}")
 
-    def close(self):
+    def close(self) -> None:
         self.dev.close()
 
     def __enter__(self):
@@ -99,7 +177,8 @@ class Nommo:
     def __exit__(self, *exc):
         self.close()
 
-    def exchange(self, cmd_class, cmd_id, data_size, args=b""):
+    def exchange(self, cmd_class: int, cmd_id: int, data_size: int,
+                 args: bytes = b"") -> bytes:
         """Send a command, return the reply's argument bytes."""
         last_error = "no reply"
         with self.dev.locked():
@@ -123,112 +202,75 @@ class Nommo:
                         return bytes(reply[8:8 + reply[5]])
                     if status == STATUS_FAIL:
                         raise ProtocolError(
-                            "device rejected command %02x/%02x"
-                            % (cmd_class, cmd_id))
+                            f"device rejected command "
+                            f"{cmd_class:02x}/{cmd_id:02x}")
                     if status == STATUS_UNSUPPORTED:
                         raise NotSupported(
-                            "command %02x/%02x not supported"
-                            % (cmd_class, cmd_id))
+                            f"command {cmd_class:02x}/{cmd_id:02x} "
+                            f"not supported")
                     if status == STATUS_TIMEOUT:
                         last_error = "device timeout"
                         break
                     last_error = "device busy"
-        raise ProtocolError("%02x/%02x: %s" % (cmd_class, cmd_id, last_error))
+        raise ProtocolError(f"{cmd_class:02x}/{cmd_id:02x}: {last_error}")
 
-    def _led_command(self, cmd_id, data_size, make_args):
-        """Run a lighting command, discovering which LED id the device takes."""
+    def _led_command(self, cmd_id: int, data_size: int,
+                     args: bytes = b"") -> bytes:
+        """Run a lighting command; returns the reply after the LED id.
+
+        Discovers which LED id the device takes on first use.
+        """
         candidates = (self._led,) if self._led is not None else LED_IDS
         error = None
         for led in candidates:
             try:
-                reply = self.exchange(0x0F, cmd_id, data_size, make_args(led))
+                reply = self.exchange(CLASS_LIGHTING, cmd_id, data_size,
+                                      bytes([VARSTORE, led]) + args)
                 self._led = led
-                return reply
+                return reply[2:]
             except ProtocolError as exc:
                 error = exc
         raise error
 
     # -- info ---------------------------------------------------------------
-    def serial(self):
-        data = self.exchange(0x00, 0x82, 0x16)
+    def serial(self) -> str:
+        data = self.exchange(CLASS_INFO, 0x82, 0x16)
         return "".join(chr(b) for b in data if 0x20 <= b < 0x7F)
 
-    def firmware(self):
-        data = self.exchange(0x00, 0x81, 0x02)
-        return "%d.%d" % (data[0], data[1])
+    def firmware(self) -> str:
+        data = self.exchange(CLASS_INFO, 0x81, 0x02)
+        return f"{data[0]}.{data[1]}"
 
     # -- sound --------------------------------------------------------------
-    def eq_preset(self):
-        value = self.exchange(0x08, 0x82, 0x02, bytes([VARSTORE]))[1]
-        return EQ_PRESET_NAMES.get(value, "unknown(%d)" % value)
+    def eq_preset(self) -> str:
+        value = self.exchange(CLASS_SOUND, 0x82, 0x02, bytes([VARSTORE]))[1]
+        return EQ_PRESET_NAMES.get(value, f"unknown({value})")
 
-    def set_eq_preset(self, name):
-        self.exchange(0x08, 0x02, 0x02, bytes([VARSTORE, EQ_PRESETS[name]]))
+    def set_eq_preset(self, name: str) -> None:
+        self.exchange(CLASS_SOUND, 0x02, 0x02,
+                      bytes([VARSTORE, EQ_PRESETS[name]]))
 
     # -- lighting -----------------------------------------------------------
-    def brightness(self):
+    def brightness(self) -> int:
         """Brightness in percent."""
-        data = self._led_command(0x84, 0x03, lambda led: bytes([VARSTORE, led]))
-        return round(data[2] * 100 / 255)
+        return round(self._led_command(0x84, 0x03)[0] * 100 / 255)
 
-    def set_brightness(self, percent):
+    def set_brightness(self, percent: int) -> None:
         if not 0 <= percent <= 100:
             raise ValueError("brightness must be 0..100")
-        raw = round(percent * 255 / 100)
-        self._led_command(0x04, 0x03, lambda led: bytes([VARSTORE, led, raw]))
+        self._led_command(0x04, 0x03, bytes([round(percent * 255 / 100)]))
 
-    def effect(self):
-        """Name of the effect the speakers are showing right now."""
-        data = self._led_command(0x82, 0x06, lambda led: bytes([VARSTORE, led]))
-        return EFFECT_IDS.get(data[2], "custom")
+    def lighting(self) -> Lighting:
+        """The effect the speakers are showing, with its colors."""
+        return Lighting.parse(self._led_command(0x82, 0x0C))
 
-    def _effect(self, data_size, effect_id, tail=b""):
-        self._led_command(
-            0x02, data_size,
-            lambda led: bytes([VARSTORE, led, effect_id]) + bytes(tail))
+    def set_lighting(self, lighting: Lighting) -> None:
+        args = lighting.arguments()
+        # The size covers the two address bytes and at least four parameters.
+        self._led_command(0x02, max(0x06, 2 + len(args)), args)
 
-    def light_off(self):
-        self._effect(0x06, 0x00)
-
-    def light_static(self, rgb):
-        self._effect(0x09, 0x01, bytes([0, 0, 1]) + bytes(rgb))
-
-    def light_spectrum(self):
-        self._effect(0x06, 0x03)
-
-    def light_wave(self, direction=1):
-        if direction not in (0, 1, 2):
-            raise ValueError("wave direction must be 0, 1 or 2")
-        self._effect(0x06, 0x04, bytes([direction, 0x28]))
-
-    def light_breathing(self, rgb1=None, rgb2=None):
-        if rgb1 is None:
-            self._effect(0x06, 0x02)
-        elif rgb2 is None:
-            self._effect(0x09, 0x02, bytes([1, 0, 1]) + bytes(rgb1))
-        else:
-            self._effect(0x0C, 0x02,
-                         bytes([2, 0, 2]) + bytes(rgb1) + bytes(rgb2))
-
-    def apply_effect(self, effect, colors=(), direction="left"):
-        """Set an effect by name. colors are (r, g, b) tuples."""
-        if effect == "off":
-            self.light_off()
-        elif effect == "static":
-            self.light_static(colors[0] if colors else (0, 255, 0))
-        elif effect == "breathing":
-            self.light_breathing(*colors[:2])
-        elif effect == "spectrum":
-            self.light_spectrum()
-        elif effect == "wave":
-            if direction not in WAVE_DIRECTIONS:
-                raise ValueError("wave direction must be left or right")
-            self.light_wave(WAVE_DIRECTIONS[direction])
-        else:
-            raise ValueError(
-                "effect must be one of: %s" % ", ".join(EFFECTS))
-
-    def snapshot(self):
+    def snapshot(self) -> dict:
+        """Read everything the UI shows; unreadable values come back None."""
         def attempt(func):
             try:
                 return func()
@@ -239,5 +281,5 @@ class Nommo:
             "firmware": attempt(self.firmware),
             "eq_preset": attempt(self.eq_preset),
             "brightness": attempt(self.brightness),
-            "effect": attempt(self.effect),
+            "lighting": attempt(self.lighting),
         }

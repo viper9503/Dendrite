@@ -1,4 +1,10 @@
-"""Command line interface."""
+"""Command line interface.
+
+Every setting in the control panel is also reachable from here, so it can
+be scripted or bound to a key. Run an action without a value to read it.
+"""
+
+from __future__ import annotations
 
 import argparse
 import sys
@@ -9,31 +15,40 @@ from .devices import nommo as nm
 from .hidraw import DeviceNotFound, HidError
 
 
-def _hex(data):
-    return " ".join("%02x" % b for b in data)
+def _hex(data: bytes) -> str:
+    return " ".join(f"{b:02x}" for b in data)
 
 
-def _onoff(value):
+def _onoff(value: bool) -> str:
     return "on" if value else "off"
 
 
-def _show(label, value):
-    print("  %-20s %s" % (label, "?" if value is None else value))
+def _show(label: str, value) -> None:
+    print(f"  {label:<20} {'?' if value is None else value}")
 
 
-def _parse_switch(text):
+def _parse_switch(text: str) -> bool:
     text = text.lower()
     if text in ("on", "1", "yes", "true"):
         return True
     if text in ("off", "0", "no", "false"):
         return False
-    raise ValueError("expected 'on' or 'off', got %r" % text)
+    raise ValueError(f"expected 'on' or 'off', got {text!r}")
 
 
-def _bands_text(freqs, bands):
+def _bands_text(freqs, bands) -> str:
     def label(freq):
-        return "%gk" % (freq / 1000) if freq >= 1000 else "%d" % freq
-    return "  ".join("%s:%+d" % (label(f), b) for f, b in zip(freqs, bands))
+        return f"{freq / 1000:g}k" if freq >= 1000 else str(freq)
+    return "  ".join(f"{label(f)}:{b:+d}" for f, b in zip(freqs, bands))
+
+
+def _lighting_text(lighting: nm.Lighting | None) -> str | None:
+    if lighting is None:
+        return None
+    parts = [lighting.effect] + [nm.format_color(c) for c in lighting.colors]
+    if lighting.effect == "wave":
+        parts.append(lighting.direction)
+    return " ".join(parts)
 
 
 # -- status ------------------------------------------------------------------
@@ -76,7 +91,7 @@ def print_headset_status():
     _show("Auto power-off", auto_off)
 
 
-def print_nommo_status():
+def print_speakers_status() -> None:
     try:
         with nm.Nommo.open() as speakers:
             state = speakers.snapshot()
@@ -86,15 +101,15 @@ def print_nommo_status():
     print("Nommo Chroma")
     _show("Firmware", state["firmware"])
     _show("EQ preset", state["eq_preset"])
-    _show("Lighting", state["effect"])
+    _show("Lighting", _lighting_text(state["lighting"]))
     if state["brightness"] is not None:
-        _show("Brightness", "%d%%" % state["brightness"])
+        _show("Brightness", f"{state['brightness']}%")
 
 
-def cmd_status(args):
+def cmd_status(args) -> None:
     print_headset_status()
     print()
-    print_nommo_status()
+    print_speakers_status()
 
 
 # -- headset -----------------------------------------------------------------
@@ -158,83 +173,80 @@ def cmd_headset(args):
 
 
 # -- speakers ----------------------------------------------------------------
-def cmd_nommo(args):
-    action = args.action
+def cmd_speakers(args) -> None:
+    action, values = args.action, args.values
     if action == "status":
-        print_nommo_status()
+        print_speakers_status()
         return
     with nm.Nommo.open() as speakers:
         if action == "eq":
-            if args.values:
-                name = args.values[0].lower()
+            if values:
+                name = values[0].lower()
                 if name not in nm.EQ_PRESETS:
-                    raise ValueError("preset must be one of: %s"
-                                     % ", ".join(nm.EQ_PRESETS))
+                    raise ValueError(
+                        f"preset must be one of: {', '.join(nm.EQ_PRESETS)}")
                 speakers.set_eq_preset(name)
             print(speakers.eq_preset())
         elif action == "brightness":
-            if args.values:
-                speakers.set_brightness(int(args.values[0]))
-            print("%d%%" % speakers.brightness())
+            if values:
+                speakers.set_brightness(int(values[0]))
+            print(f"{speakers.brightness()}%")
         elif action == "light":
-            if not args.values:
-                raise ValueError(
-                    "usage: dendrite nommo light off|static RRGGBB|"
-                    "breathing [RRGGBB [RRGGBB]]|spectrum|wave [left|right]")
-            effect = args.values[0].lower()
-            rest = args.values[1:]
-            if effect == "wave":
-                speakers.apply_effect(
-                    effect, direction=rest[0].lower() if rest else "left")
-            else:
-                speakers.apply_effect(
-                    effect, [nm.parse_color(c) for c in rest])
-            print("ok")
+            if values:
+                effect, rest = values[0].lower(), values[1:]
+                if effect == "wave":
+                    lighting = nm.Lighting(
+                        effect, direction=rest[0].lower() if rest else "left")
+                else:
+                    lighting = nm.Lighting(
+                        effect, tuple(nm.parse_color(c) for c in rest))
+                speakers.set_lighting(lighting)
+            print(_lighting_text(speakers.lighting()))
 
 
 # -- PC-side sound -----------------------------------------------------------
-def _resolve_sink(keyword, fallback_keyword):
-    name = sound.find_sink(keyword or fallback_keyword)
+def _resolve_sink(keyword: str | None, fallback_keyword: str) -> str:
+    wanted = keyword or fallback_keyword
+    name = sound.find_sink(wanted)
     if name is None:
         raise sound.SoundError(
-            "no output matching %r; see 'dendrite sound sinks'"
-            % (keyword or fallback_keyword))
+            f"no output matching {wanted!r}; see 'dendrite sound sinks'")
     return name
 
 
-def cmd_sound(args):
-    action = args.action
+def cmd_sound(args) -> None:
+    action, values = args.action, args.values
     if action == "sinks":
         for name, description in sound.list_sinks():
-            print("%-70s %s" % (name, description))
+            print(f"{name:<70} {description}")
     elif action == "eq":
-        if args.values and args.values[0].lower() == "off":
+        if values and values[0].lower() == "off":
             sound.disable_eq()
             print("software EQ off")
             return
-        if len(args.values) != len(sound.EQ_BAND_HZ):
-            raise ValueError("give %d band gains in dB (or 'off')"
-                             % len(sound.EQ_BAND_HZ))
+        if len(values) != len(sound.EQ_BAND_HZ):
+            raise ValueError(
+                f"give {len(sound.EQ_BAND_HZ)} band gains in dB (or 'off')")
         sink = _resolve_sink(args.sink, "nommo")
-        sound.enable_eq(sink, [float(v) for v in args.values], args.bass)
+        sound.enable_eq(sink, [float(v) for v in values], args.bass)
         if args.default:
             sound.set_default_sink(sound.EQ_SINK)
-        print("software EQ on -> %s (output device 'Dendrite EQ')" % sink)
+        print(f"software EQ on -> {sink} (output device '{sound.EQ_LABEL}')")
     elif action == "surround":
-        if not args.values or args.values[0].lower() == "off":
+        if not values or values[0].lower() == "off":
             sound.disable_surround()
             print("virtual surround off")
             return
         sink = _resolve_sink(args.sink, "blackshark")
-        sound.enable_surround(sink, args.values[0])
+        sound.enable_surround(sink, values[0])
         if args.default:
             sound.set_default_sink(sound.SURROUND_SINK)
-        print("virtual surround on -> %s (output device "
-              "'Dendrite Virtual Surround')" % sink)
+        print(f"virtual surround on -> {sink} "
+              f"(output device '{sound.SURROUND_LABEL}')")
 
 
 # -- diagnostics -------------------------------------------------------------
-def cmd_raw(args):
+def cmd_raw(args) -> None:
     values = [int(v, 16) for v in args.bytes]
     if args.device == "headset":
         if len(values) < 2:
@@ -245,61 +257,19 @@ def cmd_raw(args):
     else:
         if len(values) < 3:
             raise ValueError(
-                "usage: dendrite raw nommo CLASS CMD SIZE [ARGS...]")
+                "usage: dendrite raw speakers CLASS CMD SIZE [ARGS...]")
         with nm.Nommo.open() as speakers:
             print(_hex(speakers.exchange(values[0], values[1], values[2],
                                          bytes(values[3:]))))
 
 
-def cmd_selftest(args):
-    """Check packet building against bytes captured from Razer Synapse."""
-    failures = []
-
-    def check(name, condition):
-        print("%-52s %s" % (name, "ok" if condition else "FAIL"))
-        if not condition:
-            failures.append(name)
-
-    report = bs.build_report(0x0E, 0x18, 0x80, b"\x00\x01")
-    check("headset: get EQ preset",
-          report[:11] == bytes.fromhex("07000e0000000218800001")
-          and report[62] == 0x9B and len(report) == 64)
-    report = bs.build_report(0x0F, 0x18, 0x00, bytes([0, 1, 0, 1]))
-    check("headset: set EQ preset",
-          report[:13] == bytes.fromhex("07000f00000004180000010001")
-          and report[62] == 0x1C)
-    report = bs.build_report(0x00, 0x07, 0x03, bytes([0x03, 0x84]))
-    check("headset: set auto power-off 900 s",
-          report[:11] == bytes.fromhex("0700000000000207030384")
-          and report[62] == 0x81)
-    raw = bytes.fromhex("000181010202020000020201")
-    check("headset: decode EQ bands",
-          [bs._decode_db(b) for b in raw[2:]] == [-1, 1, 2, 2, 2, 0, 0, 2, 2, 1])
-    check("headset: encode EQ bands",
-          bytes(bs._encode_db(b) for b in (-6, -1, 0, 6))
-          == bytes([0x86, 0x81, 0x00, 0x06]))
-    report = nm.build_report(0x04, 0x08, 0x02, 0x02, bytes([1, 0]))
-    check("nommo: set EQ preset",
-          report[:10] == bytes.fromhex("00040000000208020100")
-          and report[88] == 0x09 and len(report) == 90)
-    report = nm.build_report(0x3F, 0x0F, 0x02, 0x09,
-                             bytes([1, 5, 1, 0, 0, 1, 0xFF, 0, 0]))
-    check("nommo: static effect",
-          report[:17] == bytes.fromhex("003f000000090f02010501000001ff0000"))
-    conf = sound.eq_config("some_sink", [3, 0, 0, 0, 0, 0, 0, 0, 0, -2], 2)
-    check("sound: EQ config",
-          conf.count("bq_peaking") == 10 and '"Gain" = -5.0' in conf
-          and 'target.object = "some_sink"' in conf)
-    return 1 if failures else 0
-
-
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dendrite",
-        description="Control the Razer Nommo Chroma and BlackShark V3 X "
-                    "HyperSpeed on Linux.")
+        description="Control the Razer BlackShark V3 X HyperSpeed and "
+                    "Nommo Chroma on Linux.")
     parser.add_argument("--version", action="version",
-                        version="dendrite " + __version__)
+                        version=f"dendrite {__version__}")
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("status", help="show both devices").set_defaults(
@@ -319,18 +289,18 @@ def build_parser():
     headset.set_defaults(func=cmd_headset)
 
     speakers = sub.add_parser(
-        "nommo", help="Nommo Chroma",
+        "speakers", help="Nommo Chroma",
         description="Run an action without a value to read the setting.",
-        epilog="examples: dendrite nommo eq game | "
-               "dendrite nommo brightness 60 | "
-               "dendrite nommo light static 00ff88 | "
-               "dendrite nommo light breathing ff0000 0000ff | "
-               "dendrite nommo light wave right")
+        epilog="examples: dendrite speakers eq game | "
+               "dendrite speakers brightness 60 | "
+               "dendrite speakers light static 00ff88 | "
+               "dendrite speakers light breathing ff0000 0000ff | "
+               "dendrite speakers light wave right")
     speakers.add_argument(
         "action", nargs="?", default="status",
         choices=["status", "eq", "brightness", "light"])
     speakers.add_argument("values", nargs="*")
-    speakers.set_defaults(func=cmd_nommo)
+    speakers.set_defaults(func=cmd_speakers)
 
     snd = sub.add_parser(
         "sound", help="software EQ and virtual surround (PipeWire)",
@@ -348,17 +318,13 @@ def build_parser():
     snd.set_defaults(func=cmd_sound)
 
     raw = sub.add_parser("raw", help="send a raw command (hex bytes)")
-    raw.add_argument("device", choices=["headset", "nommo"])
+    raw.add_argument("device", choices=["headset", "speakers"])
     raw.add_argument("bytes", nargs="+")
     raw.set_defaults(func=cmd_raw)
-
-    sub.add_parser("selftest", help="check packet encoding").set_defaults(
-        func=cmd_selftest)
-
     return parser
 
 
-def main(argv=None):
+def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):
@@ -367,5 +333,5 @@ def main(argv=None):
     try:
         return args.func(args) or 0
     except (HidError, sound.SoundError, ValueError) as exc:
-        print("error: %s" % exc, file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         return 1

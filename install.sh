@@ -25,7 +25,7 @@ chmod +x "$bin/dendrite"
 install -m644 "$here/data/dendrite.desktop" "$apps/dendrite.desktop"
 
 echo
-echo "Done. Try:  dendrite selftest && dendrite status"
+echo "Done. Try:  dendrite status"
 case ":$PATH:" in
     *":$bin:"*) ;;
     *) echo "Note: $bin is not in your PATH; add it or run $bin/dendrite" ;;
