@@ -1,5 +1,6 @@
 """Validation of changes coming from the web UI, and the hub that carries them."""
 
+import time
 import unittest
 from unittest import mock
 
@@ -185,10 +186,80 @@ class HubFailures(unittest.TestCase):
         self.assertFalse(state["flaky"]["online"])
         self.assertEqual(state["steady"]["brightness"], 5)
 
-    def test_a_new_viewer_wakes_the_poller(self):
-        self.assertFalse(self.hub._wake.is_set())
-        self.hub.subscribe()
-        self.assertTrue(self.hub._wake.is_set())
+
+
+class Following(unittest.TestCase):
+    """How often each section is read, depending on who is looking at what."""
+
+    def setUp(self):
+        self.hub = build_demo_hub()
+        self.hub.refresh()
+        # Same behavior, on a clock fast enough for a test.
+        self.hub.FULL_SECONDS = 0.4
+        self.hub.RETRY_SECONDS = 0.1
+        self.hub._controllers["speakers"].WATCH_SECONDS = 0.02
+        self.hub._controllers["headset"].WATCH_SECONDS = 0.05
+        self.hub.start()
+        self.addCleanup(self.hub.stop)
+
+    def reads(self, section):
+        return dict(self.hub._controllers[section].reads)
+
+    def test_nothing_is_read_while_nobody_is_watching(self):
+        before = {name: self.reads(name) for name in ("headset", "speakers", "sound")}
+        time.sleep(0.3)
+        self.assertEqual({name: self.reads(name) for name in before}, before)
+
+    def test_only_the_page_on_screen_is_checked_quickly(self):
+        self.hub.subscribe("speakers")
+        time.sleep(0.3)
+        self.assertGreater(self.reads("speakers")["quick"], 5)
+        self.assertEqual(self.reads("headset")["quick"], 0)
+        # ... while everything is still read in full now and then.
+        self.assertGreaterEqual(self.reads("headset")["full"], 2)
+        self.assertGreaterEqual(self.reads("sound")["full"], 2)
+
+    def test_a_knob_turn_arrives_within_a_quick_check(self):
+        listener = self.hub.subscribe("speakers")
+        time.sleep(0.1)
+        while not listener.empty():
+            listener.get_nowait()
+        self.hub._controllers["speakers"]._state["bass"] = 11
+        turned = time.monotonic()
+        state = listener.get(timeout=0.3)
+        self.assertEqual(state["speakers"]["bass"], 11)
+        self.assertLess(time.monotonic() - turned, 0.2)
+
+    def test_a_hidden_page_gets_no_quick_checks(self):
+        self.hub.subscribe(None)
+        time.sleep(0.3)
+        self.assertEqual(self.reads("speakers")["quick"], 0)
+        self.assertEqual(self.reads("headset")["quick"], 0)
+        self.assertGreaterEqual(self.reads("speakers")["full"], 2)
+
+    def test_changing_page_moves_the_quick_checks(self):
+        first = self.hub.subscribe("speakers")
+        time.sleep(0.15)
+        self.hub.unsubscribe(first)
+        self.hub.subscribe("headset")
+        time.sleep(0.1)
+        speakers_then = self.reads("speakers")["quick"]
+        time.sleep(0.3)
+        self.assertEqual(self.reads("speakers")["quick"], speakers_then)
+        self.assertGreater(self.reads("headset")["quick"], 2)
+
+    def test_a_device_that_is_off_is_asked_in_full_not_quickly(self):
+        self.hub._controllers["speakers"]._state["online"] = False
+        self.hub.subscribe("speakers")
+        time.sleep(0.45)
+        self.assertEqual(self.reads("speakers")["quick"], 0)
+        # Asked again sooner than the usual pace, to notice it coming back.
+        self.assertGreaterEqual(self.reads("speakers")["full"], 4)
+
+    def test_an_unknown_page_name_counts_as_none(self):
+        self.hub.subscribe("toaster")
+        time.sleep(0.2)
+        self.assertEqual(self.reads("speakers")["quick"], 0)
 
 
 class SoundSettings(unittest.TestCase):

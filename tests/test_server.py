@@ -80,6 +80,16 @@ class Api(ServerCase):
             with self.subTest(body):
                 self.assertEqual(self.json("POST", "/api/headset", body)[0], 400)
 
+    def test_events_can_name_the_page_on_screen(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/api/events?focus=speakers")
+        reply = connection.getresponse()
+        reply.fp.readline()  # the stream is up once its first event arrives
+        hub = self.server.hub
+        self.assertEqual(hub._attention("speakers"), (True, True))
+        self.assertEqual(hub._attention("headset"), (True, False))
+
     def test_events_start_with_the_current_state(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         self.addCleanup(connection.close)

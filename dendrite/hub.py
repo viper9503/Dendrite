@@ -4,6 +4,14 @@ A Hub owns one controller per section of the UI ("headset", "speakers",
 "sound"). It reads their state, applies changes, and tells listeners when
 something moved, whether the change came from the panel, the command line
 or a button on the device itself.
+
+Keeping up with the devices costs traffic, so it is done in two tiers and
+only while someone is looking:
+
+- A full read of every section at a relaxed pace. Most settings only change
+  when the user changes them.
+- A quick check, several times a second, of the few values a hand can
+  change (a knob, a button), and only for the section on screen.
 """
 
 from __future__ import annotations
@@ -29,8 +37,25 @@ class Controller(Protocol):
         """Change settings. Raises ValueError for anything it will not accept."""
 
 
+class Watchable(Protocol):
+    """A controller with values worth checking often."""
+
+    #: Seconds between quick checks while the section is on screen.
+    WATCH_SECONDS: float
+
+    def watch(self) -> State | None:
+        """The values that can change by themselves, read as cheaply as possible.
+
+        Returns only those keys. None means they cannot be read on their own
+        right now (the device is off, say) and a full read should decide.
+        """
+
+
 class Hub:
-    POLL_SECONDS = 4.0
+    #: Seconds between full reads of a section while anyone is watching.
+    FULL_SECONDS = 5.0
+    #: The same for a device that is not answering, while its page is open.
+    RETRY_SECONDS = 2.0
 
     def __init__(self, controllers: dict[str, Controller]):
         self._controllers = controllers
@@ -38,10 +63,12 @@ class Hub:
         # section is read and written under its own lock.
         self._locks = {name: threading.Lock() for name in controllers}
         self._state: dict[str, State] = {name: {} for name in controllers}
-        self._listeners: set[queue.Queue] = set()
+        # Each listener, with the section it has on screen (None: none).
+        self._listeners: dict[queue.Queue, str | None] = {}
         self._guard = threading.Lock()
         self._stop = threading.Event()
-        self._wake = threading.Event()
+        self._wake = {name: threading.Event() for name in controllers}
+        self._threads: list[threading.Thread] = []
         self._last_listener_seen = time.monotonic()
         self._had_listener = False
 
@@ -53,12 +80,12 @@ class Hub:
         with self._guard:
             return dict(self._state)
 
-    def refresh(self) -> None:
-        """Re-read every section and publish what changed."""
+    def refresh(self, name: str | None = None) -> None:
+        """Read one section in full, or all of them, and publish what changed."""
         changed = False
-        for name in self._controllers:
-            with self._locks[name]:
-                changed |= self._store(name, self._read(name))
+        for section in ([name] if name else list(self._controllers)):
+            with self._locks[section]:
+                changed |= self._store(section, self._read(section))
         if changed:
             self._publish()
 
@@ -92,20 +119,42 @@ class Hub:
             self._state[name] = fresh
             return True
 
+    def _watch(self, name: str) -> bool:
+        """Quick check of a section. False if it needs a full read instead."""
+        with self._locks[name]:
+            try:
+                partial = self._controllers[name].watch()
+            except Exception:  # noqa: BLE001 - the full read reports what is wrong
+                partial = None
+            if partial is None:
+                return False
+            with self._guard:
+                current = self._state[name]
+            changed = self._store(name, {**current, **partial})
+        if changed:
+            self._publish()
+        return True
+
     # -- listeners -----------------------------------------------------------
-    def subscribe(self) -> queue.Queue:
+    def subscribe(self, focus: str | None = None) -> queue.Queue:
+        """Start listening. `focus` is the section this listener has on screen."""
         listener: queue.Queue = queue.Queue(maxsize=8)
         with self._guard:
-            self._listeners.add(listener)
+            self._listeners[listener] = focus if focus in self._controllers else None
             self._had_listener = True
         # Nobody was polling while nobody watched, so the state may be old.
-        self._wake.set()
+        self._wake_all()
         return listener
 
     def unsubscribe(self, listener: queue.Queue) -> None:
         with self._guard:
-            self._listeners.discard(listener)
+            self._listeners.pop(listener, None)
             self._last_listener_seen = time.monotonic()
+
+    def _attention(self, name: str) -> tuple[bool, bool]:
+        """Whether anyone is listening at all, and whether anyone has this section on screen."""
+        with self._guard:
+            return bool(self._listeners), name in self._listeners.values()
 
     def _publish(self) -> None:
         with self._guard:
@@ -135,17 +184,62 @@ class Hub:
         with self._guard:
             return self._had_listener
 
-    # -- background polling --------------------------------------------------
-    def poll_forever(self) -> None:
-        """Keep the state fresh while at least one client is watching."""
-        while not self._stop.is_set():
-            with self._guard:
-                watched = bool(self._listeners)
-            if watched:
-                self.refresh()
-            self._wake.wait(self.POLL_SECONDS)
-            self._wake.clear()
+    # -- keeping up with the devices -------------------------------------------
+    def start(self) -> None:
+        """Begin following the devices, one thread per section.
+
+        Separate threads keep a slow section (a headset that is switched
+        off takes a while to say so) from holding up a quick one.
+        """
+        for name in self._controllers:
+            thread = threading.Thread(target=self._follow, args=(name,), daemon=True)
+            thread.start()
+            self._threads.append(thread)
 
     def stop(self) -> None:
         self._stop.set()
-        self._wake.set()
+        self._wake_all()
+
+    def _wake_all(self) -> None:
+        for event in self._wake.values():
+            event.set()
+
+    def _usable(self, name: str) -> bool:
+        """Whether the section's device answered the last time it was read."""
+        with self._guard:
+            state = self._state[name]
+        return state.get("present") is not False and state.get("online") is not False
+
+    def _sleep(self, name: str, seconds: float | None) -> None:
+        """Wait for the given time, or less if something changes who is watching."""
+        self._wake[name].wait(seconds)
+        self._wake[name].clear()
+
+    def _follow(self, name: str) -> None:
+        interval = getattr(self._controllers[name], "WATCH_SECONDS", None)
+        full_due = 0.0
+        quick_from = 0.0
+        while not self._stop.is_set():
+            listening, on_screen = self._attention(name)
+            if not listening:
+                full_due = 0.0  # read in full as soon as someone shows up
+                self._sleep(name, None)
+                continue
+            now = time.monotonic()
+            quick = bool(interval) and on_screen and now >= quick_from and self._usable(name)
+            if now >= full_due:
+                self.refresh(name)
+                usable = self._usable(name)
+                # A device that is off is asked again sooner while its page
+                # is open, so it appears promptly when it is switched on.
+                wait = self.FULL_SECONDS if usable or not on_screen else self.RETRY_SECONDS
+                full_due = time.monotonic() + wait
+                quick = quick and usable
+            elif quick and not self._watch(name):
+                # The quick check could not tell. Read in full, and leave the
+                # quick checks alone until the next full read has gone well.
+                self.refresh(name)
+                full_due = quick_from = time.monotonic() + self.FULL_SECONDS
+                quick = False
+            until_full = max(full_due - time.monotonic(), 0.0)
+            self._sleep(name, min(interval, until_full) if quick else until_full)

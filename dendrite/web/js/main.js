@@ -106,6 +106,14 @@ async function start() {
     section.receive(panel.state[name]);
   }
 
+  // -- live updates -----------------------------------------------------------
+  const focusOn = watchState(
+    (state) => {
+      for (const [name, { section }] of pages) section.receive(state[name]);
+    },
+    (connected) => (offline.hidden = connected),
+  );
+
   // -- routing: the URL fragment names the page ---------------------------------
   const firstPresent = () =>
     [...pages.keys()].find((name) => pages.get(name).section.view.present !== false);
@@ -118,17 +126,12 @@ async function start() {
       else link.removeAttribute("aria-current");
     }
     document.title = `${pages.get(active).page.title} · Dendrite`;
+    // Only the page being looked at is worth following closely.
+    focusOn(document.hidden ? null : active);
   };
   addEventListener("hashchange", show);
+  document.addEventListener("visibilitychange", show);
   show();
-
-  // -- live updates -----------------------------------------------------------
-  watchState(
-    (state) => {
-      for (const [name, { section }] of pages) section.receive(state[name]);
-    },
-    (connected) => (offline.hidden = connected),
-  );
 }
 
 start();

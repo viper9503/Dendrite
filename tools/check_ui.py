@@ -215,10 +215,15 @@ def check_speakers(run: Run) -> None:
     page.wait(0.5)
     check("brightness slider", run.state("speakers")["brightness"] == 25)
     check("bass slider", run.state("speakers")["bass"] == 70)
+    quick_checks = lambda section: run.hub._controllers[section].reads["quick"]  # noqa: E731
+    headset_before, speakers_before = quick_checks("headset"), quick_checks("speakers")
     run.device("speakers")["bass"] = 42
-    page.wait(1.6)
-    check("turning the bass knob moves the slider",
+    page.wait(0.5)
+    check("turning the bass knob moves the slider within half a second",
           page.js("document.querySelector('[aria-label=\"Bass\"]').value") == "42")
+    check("only the page on screen is checked that often",
+          quick_checks("speakers") > speakers_before and quick_checks("headset") == headset_before,
+          f"speakers +{quick_checks('speakers') - speakers_before}, headset +{quick_checks('headset') - headset_before}")
     page.click(PRESETS, "Movie")
     page.wait(0.4)
     check("speaker equalizer preset", run.state("speakers")["eq_preset"] == "movie")
@@ -295,11 +300,11 @@ def check_shell(run: Run) -> None:
 
 def main() -> int:
     hub = build_demo_hub()
-    hub.POLL_SECONDS = 1.0
+    hub.FULL_SECONDS = 1.0
     hub.refresh()
     server = PanelServer(hub, port=0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    threading.Thread(target=hub.poll_forever, daemon=True).start()
+    hub.start()
     try:
         with Browser() as page:
             run = Run(page, hub, server.url)

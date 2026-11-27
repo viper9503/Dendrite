@@ -7,6 +7,7 @@ and a way to apply a JSON object of changes safely.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import wave
 from dataclasses import dataclass
@@ -111,6 +112,30 @@ def options(names) -> list[dict]:
     return [{"value": name, "label": name.capitalize()} for name in names]
 
 
+class Link:
+    """Keeps a device open between uses, and reopens it after any failure.
+
+    Opening costs an exchange or two, which adds up when a value is checked
+    several times a second. Dropping the handle on every error is what makes
+    unplugging, replugging and switching from dongle to cable just work.
+    """
+
+    def __init__(self, open_device: Callable[[], Any]):
+        self._open = open_device
+        self._device = None
+
+    @contextlib.contextmanager
+    def use(self):
+        if self._device is None:
+            self._device = self._open()
+        try:
+            yield self._device
+        except HidError:
+            self._device.close()
+            self._device = None
+            raise
+
+
 # -- headset ---------------------------------------------------------------------
 class HeadsetController:
     """Razer BlackShark V3 X HyperSpeed."""
@@ -138,6 +163,14 @@ class HeadsetController:
         Setting("auto_off_enabled", boolean,
                 lambda dev, v: dev.set_auto_off_enabled(v)),
     )
+    # What a hand can change on the headset itself: the mute button and
+    # the charging cable. Checked once a second while its page is open.
+    WATCH = {"mic_muted": lambda dev: dev.mic_muted(),
+             "charging": lambda dev: dev.charging()}
+    WATCH_SECONDS = 1.0
+
+    def __init__(self):
+        self._link = Link(bs.BlackShark.open)
 
     def describe(self) -> State:
         return {
@@ -158,7 +191,7 @@ class HeadsetController:
 
     def read(self) -> State:
         try:
-            with bs.BlackShark.open() as headset:
+            with self._link.use() as headset:
                 state = headset.snapshot()
                 wired = headset.wired
         except DeviceNotFound:
@@ -172,10 +205,17 @@ class HeadsetController:
 
     def apply(self, changes: State) -> None:
         parsed = parse_changes(self.SETTINGS, changes)
-        with bs.BlackShark.open() as headset:
+        with self._link.use() as headset:
             for setting in self.SETTINGS:
                 if setting.key in parsed:
                     setting.write(headset, parsed[setting.key])
+
+    def watch(self) -> State | None:
+        try:
+            with self._link.use() as headset:
+                return {key: read(headset) for key, read in self.WATCH.items()}
+        except HidError:
+            return None
 
 
 # -- speakers --------------------------------------------------------------------
@@ -199,6 +239,13 @@ class SpeakersController:
         Setting("direction", choice(nm.WAVE_DIRECTIONS)),
     )
     LIGHTING_KEYS = ("effect", "colors", "direction")
+    # The bass knob. One short exchange, checked five times a second while
+    # the speakers' page is open, so the slider follows the knob.
+    WATCH = {"bass": lambda dev: dev.bass()}
+    WATCH_SECONDS = 0.2
+
+    def __init__(self):
+        self._link = Link(nm.Nommo.open)
 
     def describe(self) -> State:
         return {
@@ -216,7 +263,7 @@ class SpeakersController:
 
     def read(self) -> State:
         try:
-            with nm.Nommo.open() as speakers:
+            with self._link.use() as speakers:
                 state = speakers.snapshot()
         except DeviceNotFound:
             return {"present": False}
@@ -232,13 +279,20 @@ class SpeakersController:
 
     def apply(self, changes: State) -> None:
         parsed = parse_changes(self.SETTINGS, changes)
-        with nm.Nommo.open() as speakers:
+        with self._link.use() as speakers:
             for setting in self.SETTINGS:
                 if setting.key in parsed and setting.write:
                     setting.write(speakers, parsed[setting.key])
             if any(key in parsed for key in self.LIGHTING_KEYS):
                 speakers.set_lighting(
                     self._merged(speakers.lighting(), parsed))
+
+    def watch(self) -> State | None:
+        try:
+            with self._link.use() as speakers:
+                return {key: read(speakers) for key, read in self.WATCH.items()}
+        except HidError:
+            return None
 
     def _merged(self, current: nm.Lighting, parsed: State) -> nm.Lighting:
         """The current effect with the requested changes laid over it."""

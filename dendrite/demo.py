@@ -21,12 +21,22 @@ class DemoController:
         self._real = real
         self._state = state
         self._react = react
+        self.WATCH_SECONDS = getattr(real, "WATCH_SECONDS", None)
+        #: How often each kind of read happened, for the tests.
+        self.reads = {"full": 0, "quick": 0}
 
     def describe(self) -> State:
         return self._real.describe()
 
     def read(self) -> State:
+        self.reads["full"] += 1
         return copy.deepcopy(self._state)
+
+    def watch(self) -> State | None:
+        if self._state.get("online") is False:
+            return None
+        self.reads["quick"] += 1
+        return {key: self._state[key] for key in getattr(self._real, "WATCH", ())}
 
     def apply(self, changes: State) -> None:
         parsed = parse_changes(self._real.SETTINGS, changes)

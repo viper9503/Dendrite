@@ -3,7 +3,8 @@
 Serves the static UI in dendrite/web and a small JSON API:
 
     GET  /api/panel      version, capabilities and current state
-    GET  /api/events     server-sent events, one "state" event per change
+    GET  /api/events     server-sent events, one "state" event per change;
+                         ?focus=<section> says which page is on screen
     POST /api/<section>  apply a JSON object of changes, returns the new state
 
 It listens on the loopback interface only, and refuses requests that a web
@@ -24,7 +25,7 @@ import urllib.request
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import __version__
 from .hidraw import HidError
@@ -212,7 +213,10 @@ class PanelHandler(BaseHTTPRequestHandler):
     def _events(self):
         """Stream state changes until the client goes away."""
         hub = self.server.hub
-        listener = hub.subscribe()
+        # ?focus=<section> names the page this client has on screen, which
+        # is the only one worth checking several times a second.
+        focus = parse_qs(urlsplit(self.path).query).get("focus", [None])[0]
+        listener = hub.subscribe(focus)
         try:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/event-stream")
@@ -264,7 +268,7 @@ def serve(hub: Hub, port: int = DEFAULT_PORT, exit_when_idle: bool = False,
     """
     server = PanelServer(hub, port)
     hub.refresh()
-    threading.Thread(target=hub.poll_forever, daemon=True).start()
+    hub.start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if on_ready:
         on_ready(server.url)

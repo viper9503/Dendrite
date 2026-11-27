@@ -32,11 +32,11 @@ DEMO_FPS = 12
 
 def start_panel():
     hub = build_demo_hub()
-    hub.POLL_SECONDS = 1.0
+    hub.FULL_SECONDS = 1.0
     hub.refresh()
     server = PanelServer(hub, port=0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    threading.Thread(target=hub.poll_forever, daemon=True).start()
+    hub.start()
     return hub, server
 
 
