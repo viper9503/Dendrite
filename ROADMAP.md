@@ -25,7 +25,8 @@ Everything Synapse stores **on the devices** is covered.
 Dendrite also does a few things Synapse does not: a bass control for the
 speakers (Synapse leaves that to the knob), a readout of what the speakers
 are really showing, a tray icon with the headset's battery and low-battery
-warnings, and a command line for every setting.
+warnings, sound that moves to the headset when it is switched on, and a
+command line for every setting.
 
 ## What could come next
 
@@ -40,8 +41,6 @@ Roughly in the order that makes sense to build.
    - animated lighting drawn on the PC, including Synapse's Audio Meter and
      Tidal effects, and lighting that reacts to the music
    - lights off when the screen sleeps or locks
-   - sending sound to the headset when it powers on, and back to the
-     speakers when it turns off
 2. **Per-LED lighting.** Each speaker ring has 24 LEDs that can be set one
    by one. A ring you can paint on, a different color per speaker,
    gradients.
@@ -85,6 +84,10 @@ testing.
 - **Power saving with the tray running.** The tray asks the headset for its
   battery once a minute. Whether that counts as activity and keeps the
   headset from switching itself off has not been checked.
+- **Following the headset's power button.** Moving the default output was
+  tested on real outputs with the headset's state simulated, and the "are
+  you on?" question was tested on the headset. The two together, with
+  someone actually pressing the power button, have not been watched.
 - **Headset events.** The panel listens for the headset's own reports and
   re-reads it when one arrives, but none has been seen on Linux yet, so the
   once-a-second check is what actually keeps the mute state current.

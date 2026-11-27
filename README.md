@@ -34,6 +34,8 @@
   drag.
 - **Battery in your tray.** An icon with the headset's charge, and a
   warning when it runs low.
+- **Sound that follows the headset.** Switch it on and sound moves to it;
+  switch it off and the speakers take over.
 - **Everything scriptable.** Each setting is also a command.
 - **No kernel module and nothing required beyond Python.** Settings live on
   the devices, so they keep working with Dendrite closed. Qt is optional,
@@ -114,6 +116,13 @@ Processing done on the computer, for any output. Each filter appears as an
 extra output device and takes over as the default while it is on; switching
 it off hands the default back.
 
+"Follow the headset" moves the default output with the headset's power
+button: to the headset when it comes on, back to the speakers when it goes
+off, through surround or the equalizer if those are on. It only acts on the
+change, so an output you pick by hand stays until the headset is next
+switched. It needs Dendrite to be running, which is what the tray icon is
+for.
+
 Virtual surround works out of the box with the head model that PipeWire's
 libraries install. To change how the virtual room sounds, point it at a
 14-channel impulse response from the
@@ -139,7 +148,9 @@ dendrite tray --autostart on   # and at every login
 A headset in your system tray with its battery as a bar underneath: green,
 amber, then red. It turns red at 20% and warns you once, and once more at
 10%. A click opens the panel, and the menu has "Start at login" too. While
-only the tray is running the devices are asked once a minute.
+only the tray is running the devices are asked once a minute, plus a short
+"are you on?" to the headset every few seconds if sound is set to follow
+it.
 
 <p align="center">
   <img src="docs/tray.png" width="560" alt="The tray icon at different battery levels, on a dark and a light panel">
@@ -193,6 +204,7 @@ Run an action without a value to read the current setting.
 | `dendrite sound surround on` / `off` | virtual 7.1 with the built-in head model |
 | `dendrite sound surround ~/room.wav` | use a HeSuVi file of your own |
 | `dendrite sound surround builtin` | go back to the built-in one |
+| `dendrite sound follow on` / `off` | move sound to the headset while it is on |
 | `--sink nommo` | play through the output whose name contains this |
 
 </details>
