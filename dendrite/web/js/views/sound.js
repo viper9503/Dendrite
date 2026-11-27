@@ -12,9 +12,10 @@ export function soundPage({ capabilities, section }) {
     title: "PC sound",
     icon: "waveform",
     missing: {
-      title: "PipeWire not found",
+      title: "PC sound is unavailable",
       text: "The software equalizer and virtual surround need PipeWire with its pulse tools (pactl).",
     },
+    trouble: "PC sound is unavailable",
   });
 
   // -- software equalizer ------------------------------------------------------

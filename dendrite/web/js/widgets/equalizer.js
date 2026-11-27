@@ -1,8 +1,8 @@
 // A graphic equalizer drawn as a response curve with one handle per band.
 //
 // Drag a handle, or sweep across the plot to draw a whole curve in one
-// stroke. Each band is also a keyboard slider: arrows change it, Delete
-// resets it to 0 dB.
+// stroke. Double-click a band to reset it to 0 dB. Each band is also a
+// keyboard slider: arrows change it, Delete resets it.
 
 import { clamp, h, perFrame } from "../dom.js";
 
@@ -73,6 +73,7 @@ export function equalizer({ label, frequencies, min, max, step = 1, onChange }) 
   const count = frequencies.length;
   let values = new Array(count).fill(0);
   let dragging = false;
+  let locked = false;
 
   // Fraction of the plot height (0 = top) at which a gain sits.
   const position = (db) => (PAD_Y + ((max - db) / (max - min)) * (HEIGHT - 2 * PAD_Y)) / HEIGHT;
@@ -113,7 +114,6 @@ export function equalizer({ label, frequencies, min, max, step = 1, onChange }) 
         "aria-valuemax": max,
         "aria-orientation": "vertical",
         onkeydown: (event) => onKey(event, index),
-        ondblclick: () => change(index, 0),
       },
       handle,
       readout,
@@ -130,7 +130,7 @@ export function equalizer({ label, frequencies, min, max, step = 1, onChange }) 
       "div.eq-bands",
       {
         onpointerdown: (event) => {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || locked) return;
           dragging = true;
           event.currentTarget.setPointerCapture(event.pointerId);
           drag(event);
@@ -138,6 +138,9 @@ export function equalizer({ label, frequencies, min, max, step = 1, onChange }) 
         onpointermove: (event) => dragging && drag(event),
         onpointerup: () => (dragging = false),
         onpointercancel: () => (dragging = false),
+        // Handled here rather than on the band: pointer capture sends the
+        // clicks of a double-click to this element.
+        ondblclick: (event) => change(bandAt(event), 0),
       },
       bands.map(({ band }) => band),
     ),
@@ -175,16 +178,22 @@ export function equalizer({ label, frequencies, min, max, step = 1, onChange }) 
   // -- editing ---------------------------------------------------------------
   function change(index, db) {
     const snapped = clamp(Math.round(db / step) * step, min, max);
-    if (snapped === values[index]) return;
+    if (locked || snapped === values[index]) return;
     values = values.slice();
     values[index] = snapped;
     draw();
     onChange(values.slice());
   }
 
+  /** Index of the band under the pointer. */
+  function bandAt(event) {
+    const box = event.currentTarget.getBoundingClientRect();
+    return clamp(Math.floor(((event.clientX - box.left) / box.width) * count), 0, count - 1);
+  }
+
   function drag(event) {
     const box = event.currentTarget.getBoundingClientRect();
-    const index = clamp(Math.floor(((event.clientX - box.left) / box.width) * count), 0, count - 1);
+    const index = bandAt(event);
     const y = ((event.clientY - box.top) / box.height) * HEIGHT;
     const db = max - ((y - PAD_Y) / (HEIGHT - 2 * PAD_Y)) * (max - min);
     bands[index].band.focus({ preventScroll: true });
@@ -223,6 +232,11 @@ export function equalizer({ label, frequencies, min, max, step = 1, onChange }) 
       values = next.slice();
       draw();
     },
-    setDisabled: (flag) => element.setAttribute("aria-disabled", String(flag)),
+    /** Lock the curve while its values are not known to be current. */
+    setDisabled(flag) {
+      locked = flag;
+      dragging = dragging && !flag;
+      element.setAttribute("aria-disabled", String(flag));
+    },
   };
 }

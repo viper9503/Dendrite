@@ -8,20 +8,20 @@
  *
  * `spec` is a tag name followed by optional .classes. Props that exist on
  * the element are assigned as properties, everything else (aria-*, data-*,
- * role, ...) becomes an attribute. Null, undefined and false are skipped,
- * for both props and children.
+ * ...) becomes an attribute. Null and undefined props are skipped, as are
+ * null, undefined and false children, so both can be written conditionally.
  */
 export function h(spec, props = {}, ...children) {
   const [tag, ...classes] = spec.split(".");
   const element = document.createElement(tag || "div");
   if (classes.length) element.className = classes.join(" ");
   for (const [key, value] of Object.entries(props)) {
-    if (value == null || value === false) continue;
+    if (value == null) continue;
     if (key.startsWith("on")) {
       element.addEventListener(key.slice(2), value);
     } else if (key in element) {
       element[key] = value;
-    } else {
+    } else if (value !== false) {
       element.setAttribute(key, value === true ? "" : value);
     }
   }

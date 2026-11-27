@@ -25,6 +25,7 @@ export function speakersPage({ capabilities, section }) {
       title: "Speakers are not answering",
       text: "They are plugged in but did not reply. Unplug the USB cable and plug it back in.",
     },
+    trouble: "Cannot talk to the speakers",
   });
   const firmwareChip = chip();
   frame.chips.append(firmwareChip.element);

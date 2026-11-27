@@ -5,8 +5,18 @@
 import { h, svg } from "../dom.js";
 import { icons } from "../icons.js";
 
-function emptyState(icon, { title, text }) {
-  return h("div.empty", { hidden: true }, svg(icons[icon]), h("div.empty-title", {}, title), h("p", {}, text));
+function emptyState(icon) {
+  const title = h("div.empty-title");
+  const text = h("p");
+  const element = h("div.empty", { hidden: true }, svg(icons[icon]), title, text);
+  return {
+    element,
+    show(message) {
+      element.hidden = !message;
+      title.textContent = message?.title ?? "";
+      text.textContent = message?.text ?? "";
+    },
+  };
 }
 
 /**
@@ -16,12 +26,12 @@ function emptyState(icon, { title, text }) {
  * @param {string} options.icon     icon shown in the empty states
  * @param {{title: string, text: string}} options.missing  device not plugged in
  * @param {{title: string, text: string}} [options.asleep] plugged in, not answering
+ * @param {string} options.trouble  title used when the server reports a problem
  */
-export function pageFrame({ kicker, title, icon, missing, asleep }) {
+export function pageFrame({ kicker, title, icon, missing, asleep, trouble }) {
   const chips = h("div.page-meta");
   const body = h("div");
-  const missingNote = emptyState("plug", missing);
-  const asleepNote = emptyState(icon, asleep ?? missing);
+  const note = emptyState(icon);
   const element = h(
     "article",
     {},
@@ -31,8 +41,7 @@ export function pageFrame({ kicker, title, icon, missing, asleep }) {
       h("div", {}, h("div.page-kicker", {}, kicker), h("h1.page-title", {}, title)),
       chips,
     ),
-    missingNote,
-    asleepNote,
+    note.element,
     body,
   );
 
@@ -44,8 +53,11 @@ export function pageFrame({ kicker, title, icon, missing, asleep }) {
     setAvailability(view) {
       const present = view.present !== false;
       const ready = present && view.online !== false;
-      missingNote.hidden = present;
-      asleepNote.hidden = !present || ready;
+      // A problem reported by the server (no permission, a failing tool)
+      // is shown as it is: it says more than "not connected" would.
+      if (ready) note.show(null);
+      else if (view.problem) note.show({ title: trouble, text: view.problem });
+      else note.show(present ? (asleep ?? missing) : missing);
       body.hidden = !ready;
       chips.hidden = !ready;
       return ready;

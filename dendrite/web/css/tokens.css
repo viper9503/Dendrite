@@ -20,8 +20,6 @@
 
   /* Accent: the "signal" color */
   --accent: #ff8a4c;
-  --accent-hover: #ffa06d;
-  --accent-ink: #1d0f06;
   --accent-soft: rgb(255 138 76 / 0.14);
   --accent-glow: rgb(255 138 76 / 0.35);
 
@@ -46,7 +44,6 @@
   --text-md: 0.875rem;
   --text-lg: 1rem;
   --text-xl: 1.375rem;
-  --text-2xl: 2rem;
 
   /* Shape and rhythm */
   --radius-sm: 8px;
@@ -77,8 +74,6 @@
   --text-2: #4a5466;
   --text-3: #7b8597;
   --accent: #e5560b;
-  --accent-hover: #c94a08;
-  --accent-ink: #ffffff;
   --accent-soft: rgb(229 86 11 / 0.1);
   --accent-glow: rgb(229 86 11 / 0.22);
   --good: #1a9e55;

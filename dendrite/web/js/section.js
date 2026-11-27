@@ -30,6 +30,11 @@ export class Section {
     return { ...this.server, ...this.sending, ...this.pending };
   }
 
+  /** True while a change to `key` has not been confirmed by the server. */
+  isPending(key) {
+    return key in this.pending || (this.sending !== null && key in this.sending);
+  }
+
   /** New state from the server (pushed, or the reply to a change). */
   receive(state) {
     this.server = state || {};

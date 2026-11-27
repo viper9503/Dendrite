@@ -83,11 +83,6 @@
   min-width: 0;
 }
 
-.row[aria-disabled="true"] > * {
-  opacity: 0.45;
-  pointer-events: none;
-}
-
 /* -- Switch --------------------------------------------------------------- */
 
 .switch {
@@ -264,16 +259,6 @@
   background: var(--surface-3);
 }
 
-.button.primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.button.primary:hover {
-  background: var(--accent-hover);
-}
-
 .button.quiet {
   border-color: transparent;
   background: none;
@@ -379,6 +364,12 @@ select:disabled {
   height: calc(100% + 16px);
   opacity: 0;
   cursor: pointer;
+}
+
+/* The input itself is invisible, so its wrapper shows the focus ring. */
+.swatch-custom:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* -- Toasts and the offline banner ------------------------------------------ */

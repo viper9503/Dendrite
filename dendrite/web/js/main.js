@@ -74,7 +74,7 @@ async function start() {
         dot.dataset.tone = tone ?? "";
       },
     });
-    const page = factory({ capabilities, section, toast });
+    const page = factory({ capabilities, section });
     const link = h(
       "a.nav-item",
       { href: `#${name}` },

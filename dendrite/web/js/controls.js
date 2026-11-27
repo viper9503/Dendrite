@@ -1,6 +1,6 @@
 // Form controls and layout pieces. Every control is a plain object:
 //
-//   { element, set(value), setDisabled(flag) }
+//   { element, set(value) }
 //
 // set() only changes what is shown; it never fires the change callback, so
 // views can push server state into controls without causing a feedback loop.
@@ -23,7 +23,6 @@ export function toggle({ label, onChange }) {
   return {
     element,
     set: (value) => element.setAttribute("aria-checked", String(Boolean(value))),
-    setDisabled: (flag) => (element.disabled = flag),
   };
 }
 
@@ -48,54 +47,61 @@ export function slider({ label, min, max, step = 1, format = String, onChange })
       input.value = value;
       paint();
     },
-    setDisabled: (flag) => (input.disabled = flag),
+  };
+}
+
+/**
+ * What a group of role="radio" buttons needs to behave like native radios:
+ * a single tab stop, and arrow keys that move the choice.
+ * Returns a function that marks one button (or none) as the chosen one.
+ */
+function radioGroup(group, buttons) {
+  group.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    const from = buttons.indexOf(document.activeElement);
+    if (!step || from < 0) return;
+    event.preventDefault();
+    const next = buttons[(from + step + buttons.length) % buttons.length];
+    next.focus();
+    next.click();
+  });
+  return (chosen) => {
+    buttons.forEach((button, index) => {
+      button.setAttribute("aria-checked", String(button === chosen));
+      // With nothing chosen the first button keeps the group reachable.
+      button.tabIndex = button === chosen || (!chosen && index === 0) ? 0 : -1;
+    });
   };
 }
 
 /** A row of mutually exclusive buttons. `options` is [{ value, label }]. */
 export function segmented({ label, options, onChange }) {
-  const buttons = new Map();
-  const select = (value) => {
-    for (const [key, button] of buttons) {
-      const active = key === value;
-      button.setAttribute("aria-checked", String(active));
-      button.tabIndex = active || (value == null && key === options[0].value) ? 0 : -1;
-    }
-  };
-  const element = h("div.segmented", { role: "radiogroup", "aria-label": label });
-  for (const option of options) {
-    const button = h(
-      "button",
-      {
-        type: "button",
-        role: "radio",
-        title: option.hint,
-        onclick: () => {
-          select(option.value);
-          onChange(option.value);
+  const buttons = new Map(
+    options.map((option) => [
+      option.value,
+      h(
+        "button",
+        {
+          type: "button",
+          role: "radio",
+          onclick: () => {
+            select(option.value);
+            onChange(option.value);
+          },
         },
-      },
-      option.label,
-    );
-    buttons.set(option.value, button);
-    element.append(button);
-  }
-  // Arrow keys move through the group, as in a native radio group.
-  element.addEventListener("keydown", (event) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const list = [...buttons.values()];
-    const next = list[(list.indexOf(document.activeElement) + step + list.length) % list.length];
-    next.focus();
-    next.click();
-  });
+        option.label,
+      ),
+    ]),
+  );
+  const element = h(
+    "div.segmented",
+    { role: "radiogroup", "aria-label": label },
+    [...buttons.values()],
+  );
+  const choose = radioGroup(element, [...buttons.values()]);
+  const select = (value) => choose(buttons.get(value));
   select(null);
-  return {
-    element,
-    set: select,
-    setDisabled: (flag) => buttons.forEach((button) => (button.disabled = flag)),
-  };
+  return { element, set: select };
 }
 
 /** A native drop-down. `options` is [{ value, label }] and can be replaced. */
@@ -122,7 +128,6 @@ export function select({ label, options = [], onChange }) {
     set: (value) => {
       if (value != null) element.value = value;
     },
-    setDisabled: (flag) => (element.disabled = flag),
   };
 }
 
@@ -158,32 +163,25 @@ export function colorPicker({ label, onChange }) {
     "aria-label": `${label}: custom color`,
     oninput: () => choose(native.value),
   });
-  const show = (color) => {
-    if (!color) return;
-    const normal = color.toLowerCase();
-    swatches.forEach((button) =>
-      button.setAttribute("aria-checked", String(button.dataset.color === normal)),
-    );
-    native.value = normal;
-  };
-  const choose = (color) => {
-    show(color);
-    onChange(color.toLowerCase());
-  };
   const element = h(
     "div.swatches",
     { role: "radiogroup", "aria-label": label },
     swatches,
     h("span.swatch.swatch-custom", { title: "Custom color" }, native),
   );
-  return {
-    element,
-    set: show,
-    setDisabled: (flag) => {
-      swatches.forEach((button) => (button.disabled = flag));
-      native.disabled = flag;
-    },
+  const mark = radioGroup(element, swatches);
+  const show = (color) => {
+    if (!color) return;
+    const normal = color.toLowerCase();
+    mark(swatches.find((button) => button.dataset.color === normal));
+    native.value = normal;
   };
+  const choose = (color) => {
+    show(color);
+    onChange(color.toLowerCase());
+  };
+  mark(undefined);
+  return { element, set: show };
 }
 
 /** A labeled setting: text on the left, control(s) on the right. */
@@ -194,11 +192,7 @@ export function row({ label, help, stacked = false }, ...controls) {
     h("div", {}, h("div.row-label", {}, label), help && h("div.row-help", {}, help)),
     h("div.row-control", {}, controls.map((control) => control.element ?? control)),
   );
-  return {
-    element,
-    setDisabled: (flag) => element.setAttribute("aria-disabled", String(flag)),
-    setHidden: (flag) => (element.hidden = flag),
-  };
+  return { element, setHidden: (flag) => (element.hidden = flag) };
 }
 
 /** A titled card. `span` is its width on the 12-column grid. */

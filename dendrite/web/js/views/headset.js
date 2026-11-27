@@ -25,6 +25,7 @@ export function headsetPage({ capabilities, section }) {
       title: "Headset is off",
       text: "The dongle is connected but the headset is not answering. Turn it on and it will show up here.",
     },
+    trouble: "Cannot talk to the headset",
   });
 
   // -- heading chips and status tiles ------------------------------------------
@@ -68,7 +69,7 @@ export function headsetPage({ capabilities, section }) {
   const eqCard = card(
     {
       title: "Equalizer",
-      note: "Each preset keeps its own curve on the headset. Drag the curve to reshape the selected one.",
+      note: "Each preset keeps its own curve on the headset. Drag the curve to reshape the selected one; double-click a band to zero it.",
       action: presets,
     },
     eq,
@@ -188,13 +189,19 @@ export function headsetPage({ capabilities, section }) {
     const preset = capabilities.eq.presets.find((option) => option.value === shownPreset);
     const edited = shownPreset !== null && !sameCurve(view.eq_bands, factory[shownPreset]);
     profile.value.textContent = preset?.label ?? "Custom";
-    profile.note.textContent = edited ? "Equalizer preset, edited" : "Equalizer preset";
+    profile.note.textContent =
+      edited && !section.isPending("eq_preset") ? "Equalizer preset, edited" : "Equalizer preset";
 
+    // Right after a preset is picked the curve on screen still belongs to
+    // the previous one. Editing it then would write the old curve into the
+    // new preset, so the plot stays locked until the headset has answered.
+    const switching = section.isPending("eq_preset");
     presets.set(shownPreset);
     eq.set(view.eq_bands);
-    eqHint.textContent = edited ? `${preset.label} has been edited.` : "";
+    eq.setDisabled(switching);
+    eqHint.textContent = edited && !switching ? `${preset.label} has been edited.` : "";
     resetLabel.textContent = `Reset ${preset?.label ?? "preset"}`;
-    reset.disabled = !edited;
+    reset.disabled = !edited || switching;
 
     sidetone.set(view.sidetone);
     noiseSwitch.set(view.mic_noise_cancellation);

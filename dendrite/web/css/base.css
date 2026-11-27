@@ -64,15 +64,6 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* -- Shell ---------------------------------------------------------------- */
 
 .shell {
@@ -260,11 +251,7 @@ svg {
 }
 
 .span-12 { grid-column: span 12; }
-.span-8 { grid-column: span 8; }
-.span-7 { grid-column: span 7; }
 .span-6 { grid-column: span 6; }
-.span-5 { grid-column: span 5; }
-.span-4 { grid-column: span 4; }
 
 /* -- Narrow windows: the rail becomes a top bar ---------------------------- */
 
@@ -313,11 +300,7 @@ svg {
     padding: var(--space-5) var(--space-4) var(--space-7);
   }
 
-  .span-8,
-  .span-7,
-  .span-6,
-  .span-5,
-  .span-4 {
+  .span-6 {
     grid-column: span 12;
   }
 }
