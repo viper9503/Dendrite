@@ -198,10 +198,11 @@ flowchart LR
 The panel is a static web page served by a small local helper, which is the
 only part that touches hardware. Device settings travel as HID feature
 reports over `hidraw`. While the panel is open the helper keeps up with the
-devices in two tiers: the few things a hand can change (the bass knob, the
-mute button) are checked several times a second for the page on screen, and
-everything else every few seconds. With the window hidden or closed, almost
-nothing is asked at all. PC sound is a pair of drop-in configs for PipeWire's
+devices as cheaply as each one allows. The speakers announce every turn of
+their knobs, so the bass slider follows at once with nothing to ask. The
+headset's mute button and charging state are checked once a second, for the
+page on screen only. Everything else is read every few seconds, and with
+the window hidden or closed almost nothing is asked at all. PC sound is a pair of drop-in configs for PipeWire's
 stock `filter-chain` service, which Dendrite switches on for its first
 filter and off after its last, unless it was already running for something
 else.

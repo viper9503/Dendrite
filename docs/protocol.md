@@ -61,8 +61,10 @@ preset is active. These are the curves Synapse restores on Reset, for bands
 | Movie | 2 2 0 -2 -2 0 2 3 3 2 |
 
 The headset also sends **events** by itself, as input reports starting with
-`05`. Dendrite does not listen for them yet. They come from Synapse's code;
-only the battery one was seen in its logs.
+`05`. The layouts below come from Synapse's code, and only the battery one
+was seen in its logs; none has been captured on Linux yet. Dendrite
+therefore takes any of them as a cue to read the headset again, and does
+not rely on their contents.
 
 | Bytes | Meaning |
 |---|---|
@@ -122,8 +124,14 @@ everything from Chroma Studio: it switches to effect `08` and streams
 frames.
 
 When a knob on the right speaker is turned, the speakers send an input
-report `05 0f VV BB` with the volume and bass positions. Dendrite reads the
-bass level by asking instead.
+report `05 0f VV BB`: the volume knob's position and the bass level.
+Tested: turning both knobs for 45 seconds produced 499 of these, and `BB`
+matched the level read with `08` / `87`. Dendrite listens for them, so the
+bass slider follows the knob without asking. Setting the level by command
+does not produce a report.
+
+The volume knob additionally sends the usual volume keys to the operating
+system on report id `01` (`01 e9` up, `01 ea` down, `01 00` release).
 
 Commands `08` / `85` and `08` / `86` (a device level and a master volume in
 Synapse's tables) answer "unsupported" on this model.
