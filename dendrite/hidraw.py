@@ -1,10 +1,13 @@
 """Minimal hidraw access (feature reports only), no third-party dependencies."""
 
+from __future__ import annotations
+
 import contextlib
 import errno
 import glob
 import os
 import re
+from dataclasses import dataclass
 
 try:
     import fcntl
@@ -22,32 +25,30 @@ class DeviceNotFound(HidError):
     pass
 
 
-def _ioc(direction, type_char, nr, size):
+def _ioc(direction: int, type_char: str, nr: int, size: int) -> int:
     return (direction << 30) | (size << 16) | (ord(type_char) << 8) | nr
 
 
-def _hidiocsfeature(length):
+def _hidiocsfeature(length: int) -> int:
     return _ioc(3, "H", 0x06, length)
 
 
-def _hidiocgfeature(length):
+def _hidiocgfeature(length: int) -> int:
     return _ioc(3, "H", 0x07, length)
 
 
+@dataclass(frozen=True)
 class HidrawInfo:
-    def __init__(self, path, vid, pid, interface, name):
-        self.path = path
-        self.vid = vid
-        self.pid = pid
-        self.interface = interface
-        self.name = name
+    """One /dev/hidraw* node."""
 
-    def __repr__(self):
-        return "<hidraw %s %04x:%04x if%s %r>" % (
-            self.path, self.vid, self.pid, self.interface, self.name)
+    path: str
+    vid: int
+    pid: int
+    interface: int | None  # USB interface number
+    name: str
 
 
-def enumerate_devices(vid=RAZER_VID, pids=None):
+def enumerate_devices(vid: int = RAZER_VID, pids=None) -> list[HidrawInfo]:
     """List hidraw nodes for a USB vendor, optionally filtered by product id."""
     found = []
     for sysdir in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
@@ -76,7 +77,7 @@ def enumerate_devices(vid=RAZER_VID, pids=None):
 
 
 class HidDevice:
-    def __init__(self, info):
+    def __init__(self, info: HidrawInfo):
         self.info = info
         self.fd = None
         if fcntl is None:
@@ -85,12 +86,12 @@ class HidDevice:
             self.fd = os.open(info.path, os.O_RDWR | os.O_NONBLOCK)
         except PermissionError:
             raise HidError(
-                "No permission to open %s. Install the udev rule "
-                "(see install.sh) and replug the device." % info.path)
+                f"No permission to open {info.path}. Install the udev rule "
+                f"(see install.sh) and replug the device.") from None
         except OSError as exc:
-            raise HidError("Cannot open %s: %s" % (info.path, exc))
+            raise HidError(f"Cannot open {info.path}: {exc}") from None
 
-    def close(self):
+    def close(self) -> None:
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
@@ -103,29 +104,29 @@ class HidDevice:
 
     @contextlib.contextmanager
     def locked(self):
-        """Serialise exchanges between processes (CLI and GUI)."""
+        """Serialize exchanges between processes (CLI and GUI)."""
         fcntl.flock(self.fd, fcntl.LOCK_EX)
         try:
             yield
         finally:
             fcntl.flock(self.fd, fcntl.LOCK_UN)
 
-    def set_feature(self, data):
+    def set_feature(self, data: bytes) -> None:
         """Send a feature report. data[0] is the report id (0 if unnumbered)."""
         buf = bytearray(data)
         try:
             fcntl.ioctl(self.fd, _hidiocsfeature(len(buf)), buf, True)
         except OSError as exc:
-            raise HidError("SET_FEATURE failed on %s: %s" % (
-                self.info.path, errno.errorcode.get(exc.errno, exc)))
+            raise HidError(f"SET_FEATURE failed on {self.info.path}: "
+                           f"{errno.errorcode.get(exc.errno, exc)}") from None
 
-    def get_feature(self, report_id, length):
+    def get_feature(self, report_id: int, length: int) -> bytes:
         """Read a feature report. Byte 0 of the result is the report id."""
         buf = bytearray(length)
         buf[0] = report_id
         try:
             got = fcntl.ioctl(self.fd, _hidiocgfeature(length), buf, True)
         except OSError as exc:
-            raise HidError("GET_FEATURE failed on %s: %s" % (
-                self.info.path, errno.errorcode.get(exc.errno, exc)))
+            raise HidError(f"GET_FEATURE failed on {self.info.path}: "
+                           f"{errno.errorcode.get(exc.errno, exc)}") from None
         return bytes(buf[:got])
