@@ -36,6 +36,13 @@ def _parse_switch(text: str) -> bool:
     raise ValueError(f"expected 'on' or 'off', got {text!r}")
 
 
+def _switch(values, read, write) -> None:
+    """The common on/off action: write if a value was given, then report."""
+    if values:
+        write(_parse_switch(values[0]))
+    print(_onoff(read()))
+
+
 def _bands_text(freqs, bands) -> str:
     def label(freq):
         return f"{freq / 1000:g}k" if freq >= 1000 else str(freq)
@@ -52,7 +59,7 @@ def _lighting_text(lighting: nm.Lighting | None) -> str | None:
 
 
 # -- status ------------------------------------------------------------------
-def print_headset_status():
+def print_headset_status() -> None:
     try:
         with bs.BlackShark.open() as headset:
             state = headset.snapshot()
@@ -63,7 +70,7 @@ def print_headset_status():
     if not state["online"]:
         print("  Dongle found, but the headset is off or not linked.")
         return
-    battery = "%d%%" % state["battery"]
+    battery = f"{state['battery']}%"
     if state.get("charging"):
         battery += " (charging)"
     _show("Battery", battery)
@@ -71,24 +78,23 @@ def print_headset_status():
     _show("EQ preset", state.get("eq_preset"))
     if state.get("eq_bands") is not None:
         _show("EQ bands (dB)", _bands_text(bs.EQ_BAND_HZ, state["eq_bands"]))
-    sidetone = None
-    if state.get("sidetone_enabled") is not None:
-        sidetone = _onoff(state["sidetone_enabled"])
-        if state.get("sidetone") is not None:
-            sidetone += ", level %d/%d" % (state["sidetone"], bs.SIDETONE_MAX)
-    _show("Sidetone", sidetone)
+    sidetone = state.get("sidetone")
+    if sidetone is not None:
+        sidetone = f"{sidetone}/{bs.SIDETONE_MAX}" if sidetone else "off"
+    _show("Mic monitoring", sidetone)
     if state.get("mic_muted") is not None:
         _show("Microphone", "muted" if state["mic_muted"] else "live")
-    if state.get("mic_noise_reduction") is not None:
-        _show("Mic noise reduction", _onoff(state["mic_noise_reduction"]))
-    if state.get("dnd") is not None:
-        _show("Do not disturb", _onoff(state["dnd"]))
+    for label, key in (("Noise cancellation", "mic_noise_cancellation"),
+                       ("Mute voice prompt", "mic_mute_prompt"),
+                       ("Do not disturb", "dnd")):
+        if state.get(key) is not None:
+            _show(label, _onoff(state[key]))
     auto_off = None
     if state.get("auto_off_enabled") is not None:
         auto_off = "off"
         if state["auto_off_enabled"] and state.get("auto_off_seconds"):
-            auto_off = "after %d min" % round(state["auto_off_seconds"] / 60)
-    _show("Auto power-off", auto_off)
+            auto_off = f"after {round(state['auto_off_seconds'] / 60)} min"
+    _show("Power saving", auto_off)
 
 
 def print_speakers_status() -> None:
@@ -114,62 +120,62 @@ def cmd_status(args) -> None:
 
 # -- headset -----------------------------------------------------------------
 def cmd_headset(args):
-    action = args.action
+    action, values = args.action, args.values
     if action == "status":
         print_headset_status()
-        return
+        return None
     with bs.BlackShark.open() as headset:
         if action == "battery":
             level = headset.battery()
             if level is None:
                 print("headset is off or not linked")
                 return 1
-            print("%d%%%s" % (level, " (charging)" if headset.charging() else ""))
+            print(f"{level}%{' (charging)' if headset.charging() else ''}")
         elif action == "eq":
-            if args.values:
-                name = args.values[0].lower()
+            if values:
+                name = values[0].lower()
                 if name not in bs.EQ_PRESETS:
-                    raise ValueError("preset must be one of: %s"
-                                     % ", ".join(bs.EQ_PRESETS))
+                    raise ValueError(
+                        f"preset must be one of: {', '.join(bs.EQ_PRESETS)}")
                 headset.set_eq_preset(name)
             print(headset.eq_preset())
             print(_bands_text(bs.EQ_BAND_HZ, headset.eq_bands()))
         elif action == "eq-bands":
-            if args.values:
-                headset.set_eq_bands([int(v) for v in args.values])
+            if values and values[0].lower() == "reset":
+                preset = headset.eq_preset()
+                if preset not in bs.EQ_FACTORY_CURVES:
+                    raise ValueError(f"no factory curve known for {preset}")
+                headset.set_eq_bands(bs.EQ_FACTORY_CURVES[preset])
+            elif values:
+                headset.set_eq_bands([int(v) for v in values])
             print(_bands_text(bs.EQ_BAND_HZ, headset.eq_bands()))
         elif action == "sidetone":
-            if args.values:
-                value = args.values[0].lower()
-                if value.isdigit():
-                    level = int(value)
-                    if level:
-                        headset.set_sidetone(level)
-                    headset.set_sidetone_enabled(level > 0)
-                else:
-                    headset.set_sidetone_enabled(_parse_switch(value))
-            print("%s, level %d/%d" % (_onoff(headset.sidetone_enabled()),
-                                       headset.sidetone(), bs.SIDETONE_MAX))
-        elif action == "mic-nr":
-            if args.values:
-                headset.set_mic_noise_reduction(_parse_switch(args.values[0]))
-            print(_onoff(headset.mic_noise_reduction()))
+            if values:
+                value = values[0].lower()
+                headset.set_sidetone(0 if value == "off" else int(value))
+            level = headset.sidetone()
+            print(f"{level}/{bs.SIDETONE_MAX}" if level else "off")
+        elif action == "noise-cancellation":
+            _switch(values, headset.mic_noise_cancellation,
+                    headset.set_mic_noise_cancellation)
+        elif action == "mute-prompt":
+            _switch(values, headset.mic_mute_prompt,
+                    headset.set_mic_mute_prompt)
         elif action == "dnd":
-            if args.values:
-                headset.set_dnd(_parse_switch(args.values[0]))
-            print(_onoff(headset.dnd()))
+            _switch(values, headset.dnd, headset.set_dnd)
         elif action == "auto-off":
-            if args.values:
-                value = args.values[0].lower()
+            if values:
+                value = values[0].lower()
                 if value.isdigit() and int(value) > 0:
-                    headset.set_auto_off_enabled(True)
                     headset.set_auto_off_seconds(int(value) * 60)
+                    headset.set_auto_off_enabled(True)
                 else:
                     headset.set_auto_off_enabled(_parse_switch(value))
             if headset.auto_off_enabled():
-                print("after %d min" % round(headset.auto_off_seconds() / 60))
+                print(f"after {round(headset.auto_off_seconds() / 60)} min")
             else:
                 print("off")
+    return None
 
 
 # -- speakers ----------------------------------------------------------------
@@ -280,11 +286,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Run an action without a value to read the setting.",
         epilog="examples: dendrite headset eq game | "
                "dendrite headset eq-bands 2 1 0 0 -1 0 1 2 3 2 | "
+               "dendrite headset eq-bands reset | "
                "dendrite headset sidetone 8 | dendrite headset auto-off 30")
     headset.add_argument(
         "action", nargs="?", default="status",
-        choices=["status", "battery", "eq", "eq-bands", "sidetone", "mic-nr",
-                 "dnd", "auto-off"])
+        choices=["status", "battery", "eq", "eq-bands", "sidetone",
+                 "noise-cancellation", "mute-prompt", "dnd", "auto-off"])
     headset.add_argument("values", nargs="*")
     headset.set_defaults(func=cmd_headset)
 

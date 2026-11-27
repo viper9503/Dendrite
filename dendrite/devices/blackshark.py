@@ -10,6 +10,8 @@ cross-checked against openrazer PR #2899.
   [9..] arguments           [62] XOR of bytes 3..60
 """
 
+from __future__ import annotations
+
 import random
 import time
 
@@ -24,14 +26,33 @@ CLASS_INFO = 0x00
 CLASS_POWER = 0x07
 CLASS_AUDIO = 0x18
 
-EQ_PRESETS = {"default": 0, "game": 1, "music": 2, "movie": 3, "custom": 31}
+EQ_PRESETS = {"default": 0, "game": 1, "music": 2, "movie": 3}
 EQ_PRESET_NAMES = {v: k for k, v in EQ_PRESETS.items()}
 EQ_BAND_HZ = (31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
 EQ_DB_MAX = 6
+# The headset keeps one editable curve per preset. These are the curves
+# Synapse writes back when you press its Reset button.
+EQ_FACTORY_CURVES = {
+    "default": (0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "game": (-1, 1, 2, 2, 2, 0, 0, 2, 2, 1),
+    "music": (1, 1, 0, -1, -1, -1, 0, 2, 2, 2),
+    "movie": (2, 2, 0, -2, -2, 0, 2, 3, 3, 2),
+}
+
 SIDETONE_MAX = 15
+# Arguments that pick which microphone property a command is about.
+MIC_MUTE = 0x02
+MIC_SIDETONE = 0x03
+VOICE_PROMPT_MIC_MUTE = 0x00
+
+# Synapse offers these; the headset refuses anything under five minutes.
+AUTO_OFF_MINUTES = (15, 30, 45, 60)
+AUTO_OFF_MIN_SECONDS = 300
 
 STATUS_NEW, STATUS_BUSY, STATUS_OK, STATUS_FAIL, STATUS_TIMEOUT, \
     STATUS_UNSUPPORTED = range(6)
+
+POLL_DELAYS = (0.02, 0.03, 0.04, 0.04, 0.05, 0.05, 0.06, 0.06)
 
 
 class ProtocolError(HidError):
@@ -46,17 +67,15 @@ class NotLinked(ProtocolError):
     pass
 
 
-POLL_DELAYS = (0.02, 0.03, 0.04, 0.04, 0.05, 0.05, 0.06, 0.06)
-
-
-def checksum(report):
+def checksum(report: bytes) -> int:
     crc = 0
     for byte in report[3:61]:
         crc ^= byte
     return crc
 
 
-def build_report(transaction_id, cmd_class, cmd_id, args=b""):
+def build_report(transaction_id: int, cmd_class: int, cmd_id: int,
+                 args: bytes = b"") -> bytes:
     report = bytearray(REPORT_LEN)
     report[0] = REPORT_ID
     report[2] = transaction_id & 0xFF
@@ -68,23 +87,24 @@ def build_report(transaction_id, cmd_class, cmd_id, args=b""):
     return bytes(report)
 
 
-def _encode_db(value):
+def _encode_db(value: int) -> int:
+    """Gains travel as sign and magnitude: -2 dB is 0x82."""
     return (0x80 | -value) if value < 0 else value
 
 
-def _decode_db(raw):
+def _decode_db(raw: int) -> int:
     return -(raw & 0x7F) if raw & 0x80 else raw
 
 
 class BlackShark:
     SETTLE = 0.25  # a setting takes up to ~200 ms to commit
 
-    def __init__(self, device):
+    def __init__(self, device: HidDevice):
         self.dev = device
         self._tid = random.randrange(1, 255)
 
     @classmethod
-    def open(cls):
+    def open(cls) -> BlackShark:
         nodes = enumerate_devices(pids=(PID_DONGLE, PID_WIRED))
         if not nodes:
             raise DeviceNotFound("BlackShark V3 X dongle/headset not found")
@@ -93,7 +113,11 @@ class BlackShark:
         nodes.sort(key=lambda n: (n.interface != 0, n.pid != PID_WIRED, n.path))
         return cls(HidDevice(nodes[0]))
 
-    def close(self):
+    @property
+    def wired(self) -> bool:
+        return self.dev.info.pid == PID_WIRED
+
+    def close(self) -> None:
         self.dev.close()
 
     def __enter__(self):
@@ -102,7 +126,8 @@ class BlackShark:
     def __exit__(self, *exc):
         self.close()
 
-    def exchange(self, cmd_class, cmd_id, args=b"", min_args=0):
+    def exchange(self, cmd_class: int, cmd_id: int, args: bytes = b"",
+                 min_args: int = 0) -> bytes:
         """Send a command, return the reply's argument bytes."""
         last_error = "no reply"
         with self.dev.locked():
@@ -131,12 +156,12 @@ class BlackShark:
                         continue
                     if status == STATUS_FAIL:
                         raise ProtocolError(
-                            "device rejected command %02x/%02x"
-                            % (cmd_class, cmd_id))
+                            f"device rejected command "
+                            f"{cmd_class:02x}/{cmd_id:02x}")
                     if status == STATUS_UNSUPPORTED:
                         raise NotSupported(
-                            "command %02x/%02x not supported"
-                            % (cmd_class, cmd_id))
+                            f"command {cmd_class:02x}/{cmd_id:02x} "
+                            f"not supported")
                     if status == STATUS_TIMEOUT:
                         last_error = "device timeout (headset off?)"
                         break
@@ -145,23 +170,23 @@ class BlackShark:
                     # The dongle stays "busy" (with 0xFF placeholders) for as
                     # long as it has no headset to relay the command to.
                     raise NotLinked("headset is off or not linked")
-        raise ProtocolError("%02x/%02x: %s" % (cmd_class, cmd_id, last_error))
+        raise ProtocolError(f"{cmd_class:02x}/{cmd_id:02x}: {last_error}")
 
-    def _set(self, cmd_class, cmd_id, args):
+    def _set(self, cmd_class: int, cmd_id: int, args: bytes) -> None:
         self.exchange(cmd_class, cmd_id, args)
         time.sleep(self.SETTLE)
 
     # -- info ---------------------------------------------------------------
-    def serial(self):
+    def serial(self) -> str:
         data = self.exchange(CLASS_INFO, 0x82, b"\x00\x00", 1)
         return "".join(chr(b) for b in data if 0x20 <= b < 0x7F)
 
-    def firmware(self):
+    def firmware(self) -> str:
         data = self.exchange(CLASS_INFO, 0x87, b"\x00\x00", 3)
-        return "%d.%d.%d" % (data[0], data[1], data[2])
+        return f"{data[0]}.{data[1]}.{data[2]}"
 
     # -- power --------------------------------------------------------------
-    def battery(self):
+    def battery(self) -> int | None:
         """Battery percent, or None while the headset is off/unlinked."""
         try:
             data = self.exchange(CLASS_POWER, 0x80, b"\x00\x00", 2)
@@ -169,90 +194,104 @@ class BlackShark:
             return None
         return data[1] if data[1] <= 100 else None
 
-    def charging(self):
+    def charging(self) -> bool:
         data = self.exchange(CLASS_POWER, 0x84, b"\x00\x00", 2)
         return data[1] == 1
 
-    def auto_off_enabled(self):
+    def auto_off_enabled(self) -> bool:
         return self.exchange(CLASS_POWER, 0x88, b"\x00\x00", 2)[1] == 1
 
-    def set_auto_off_enabled(self, enabled):
+    def set_auto_off_enabled(self, enabled: bool) -> None:
         self._set(CLASS_POWER, 0x08, bytes([0, 1 if enabled else 0]))
 
-    def auto_off_seconds(self):
+    def auto_off_seconds(self) -> int:
         data = self.exchange(CLASS_POWER, 0x83, b"\x00\x00", 2)
         seconds = (data[0] << 8) | data[1]
         if seconds == 0xFFFF:
-            raise ProtocolError("headset not linked")
+            raise NotLinked("headset is off or not linked")
         return seconds
 
-    def set_auto_off_seconds(self, seconds):
-        if not 60 <= seconds < 0xFFFF:
-            raise ValueError("auto power-off must be 60..65534 seconds")
+    def set_auto_off_seconds(self, seconds: int) -> None:
+        if not AUTO_OFF_MIN_SECONDS <= seconds < 0xFFFF:
+            raise ValueError(
+                f"auto power-off must be {AUTO_OFF_MIN_SECONDS // 60} "
+                f"minutes or more")
         self._set(CLASS_POWER, 0x03, bytes([seconds >> 8, seconds & 0xFF]))
 
-    # -- audio --------------------------------------------------------------
-    def eq_preset(self):
+    # -- equalizer ----------------------------------------------------------
+    def eq_preset(self) -> str:
         value = self.exchange(CLASS_AUDIO, 0x80, b"\x00\x01", 4)[3]
-        return EQ_PRESET_NAMES.get(value, "unknown(%d)" % value)
+        return EQ_PRESET_NAMES.get(value, f"unknown({value})")
 
-    def set_eq_preset(self, name):
+    def set_eq_preset(self, name: str) -> None:
         self._set(CLASS_AUDIO, 0x00, bytes([0, 1, 0, EQ_PRESETS[name]]))
 
-    def eq_bands(self):
+    def eq_bands(self) -> list[int]:
+        """The active preset's curve, one gain in dB per band."""
         data = self.exchange(CLASS_AUDIO, 0x81, b"\x00\x01", 12)
         return [_decode_db(b) for b in data[2:12]]
 
-    def set_eq_bands(self, bands):
-        """Write a custom curve: 10 integer dB values, -6..+6.
+    def set_eq_bands(self, bands) -> None:
+        """Rewrite the active preset's curve: 10 integer dB values, -6..+6.
 
-        The device stores one curve per preset and a band write lands on
-        whichever preset is active, so switch to the custom slot first and
-        never write while a factory preset is selected.
+        This replaces that preset's curve on the headset for good; the
+        original is in EQ_FACTORY_CURVES.
         """
         bands = [int(b) for b in bands]
-        if len(bands) != 10 or any(abs(b) > EQ_DB_MAX for b in bands):
-            raise ValueError("need 10 band values within -6..+6 dB")
-        if self.eq_preset() != "custom":
-            self.set_eq_preset("custom")
-            if self.eq_preset() != "custom":
-                raise ProtocolError("headset did not switch to the custom EQ")
+        if len(bands) != len(EQ_BAND_HZ) or any(abs(b) > EQ_DB_MAX for b in bands):
+            raise ValueError(
+                f"need {len(EQ_BAND_HZ)} band values within "
+                f"-{EQ_DB_MAX}..+{EQ_DB_MAX} dB")
         self._set(CLASS_AUDIO, 0x01,
                   bytes([0, 1] + [_encode_db(b) for b in bands]))
 
-    def sidetone_enabled(self):
-        return self.exchange(CLASS_AUDIO, 0x84, b"\x00\x03\x00", 3)[2] == 1
-
-    def set_sidetone_enabled(self, enabled):
-        self._set(CLASS_AUDIO, 0x04, bytes([0, 3, 1 if enabled else 0]))
-
-    def sidetone(self):
-        level = self.exchange(CLASS_AUDIO, 0x83, b"\x00\x03\x00", 3)[2]
+    # -- microphone ---------------------------------------------------------
+    def sidetone(self) -> int:
+        """Mic monitoring level, 0 (off) to 15."""
+        if self.exchange(CLASS_AUDIO, 0x84, bytes([0, MIC_SIDETONE, 0]), 3)[2] != 1:
+            return 0
+        level = self.exchange(CLASS_AUDIO, 0x83, bytes([0, MIC_SIDETONE, 0]), 3)[2]
         if level > SIDETONE_MAX:
-            raise ProtocolError("headset not linked")
+            raise NotLinked("headset is off or not linked")
         return level
 
-    def set_sidetone(self, level):
+    def set_sidetone(self, level: int) -> None:
+        """Set mic monitoring; level 0 switches it off."""
         if not 0 <= level <= SIDETONE_MAX:
-            raise ValueError("sidetone must be 0..15")
-        self._set(CLASS_AUDIO, 0x03, bytes([0, 3, level]))
+            raise ValueError(f"sidetone must be 0..{SIDETONE_MAX}")
+        if level:
+            self._set(CLASS_AUDIO, 0x03, bytes([0, MIC_SIDETONE, level]))
+        self._set(CLASS_AUDIO, 0x04, bytes([0, MIC_SIDETONE, 1 if level else 0]))
 
-    def mic_muted(self):
-        return self.exchange(CLASS_AUDIO, 0x84, b"\x00\x02\x00", 3)[2] == 1
+    def mic_muted(self) -> bool:
+        """State of the mute button on the headset (it cannot be set)."""
+        return self.exchange(CLASS_AUDIO, 0x84, bytes([0, MIC_MUTE, 0]), 3)[2] == 1
 
-    def mic_noise_reduction(self):
+    def mic_noise_cancellation(self) -> bool:
         return self.exchange(CLASS_AUDIO, 0x8F, b"\x00\x00", 2)[1] == 1
 
-    def set_mic_noise_reduction(self, enabled):
+    def set_mic_noise_cancellation(self, enabled: bool) -> None:
         self._set(CLASS_AUDIO, 0x0F, bytes([0, 1 if enabled else 0]))
 
-    def dnd(self):
+    def mic_mute_prompt(self) -> bool:
+        """Whether a voice announces muting and unmuting (firmware 1.5+)."""
+        data = self.exchange(CLASS_AUDIO, 0x90,
+                             bytes([1, VOICE_PROMPT_MIC_MUTE]), 3)
+        return data[2] == 1
+
+    def set_mic_mute_prompt(self, enabled: bool) -> None:
+        self._set(CLASS_AUDIO, 0x10,
+                  bytes([1, VOICE_PROMPT_MIC_MUTE, 1 if enabled else 0]))
+
+    # -- calls --------------------------------------------------------------
+    def dnd(self) -> bool:
+        """Do not disturb: blocks Bluetooth phone calls while on 2.4 GHz."""
         return self.exchange(CLASS_AUDIO, 0x85, b"\x00\x00", 2)[1] == 1
 
-    def set_dnd(self, enabled):
+    def set_dnd(self, enabled: bool) -> None:
         self._set(CLASS_AUDIO, 0x05, bytes([0, 1 if enabled else 0]))
 
-    def snapshot(self):
+    def snapshot(self) -> dict:
         """Read everything the UI shows; unreadable values come back None."""
         def attempt(func):
             try:
@@ -270,10 +309,10 @@ class BlackShark:
                 ("firmware", self.firmware),
                 ("eq_preset", self.eq_preset),
                 ("eq_bands", self.eq_bands),
-                ("sidetone_enabled", self.sidetone_enabled),
                 ("sidetone", self.sidetone),
                 ("mic_muted", self.mic_muted),
-                ("mic_noise_reduction", self.mic_noise_reduction),
+                ("mic_noise_cancellation", self.mic_noise_cancellation),
+                ("mic_mute_prompt", self.mic_mute_prompt),
                 ("dnd", self.dnd),
                 ("auto_off_enabled", self.auto_off_enabled),
                 ("auto_off_seconds", self.auto_off_seconds)):
