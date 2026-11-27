@@ -10,15 +10,16 @@ The configs are drop-ins for PipeWire's stock filter-chain.service:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import subprocess
 import time
 
-CONF_DIR = os.path.join(
-    os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
-    "pipewire", "filter-chain.conf.d")
+from . import config
+
+CONF_DIR = os.path.join(config.HOME, "pipewire", "filter-chain.conf.d")
 EQ_CONF = os.path.join(CONF_DIR, "dendrite-eq.conf")
 SURROUND_CONF = os.path.join(CONF_DIR, "dendrite-surround.conf")
 
@@ -26,6 +27,7 @@ EQ_SINK = "dendrite_eq"
 SURROUND_SINK = "dendrite_surround"
 EQ_LABEL = "Dendrite EQ"
 SURROUND_LABEL = "Dendrite Virtual Surround"
+SERVICE = "filter-chain.service"
 
 EQ_BAND_HZ = (31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
 EQ_DB_MAX = 12
@@ -116,28 +118,48 @@ def set_default_sink(name: str, wait: float = 4.0) -> None:
 
 
 # -- config files --------------------------------------------------------------
-def _write(path: str, text: str) -> None:
-    os.makedirs(CONF_DIR, exist_ok=True)
-    with open(path, "w") as fh:
-        fh.write(text)
-
-
-def _remove(path: str) -> None:
+def _read(path: str) -> str | None:
     try:
-        os.remove(path)
-        os.rmdir(CONF_DIR)  # tidy up if that was the last config in it
+        with open(path) as fh:
+            return fh.read()
     except OSError:
-        pass  # already gone, or the directory still has other configs
+        return None
+
+
+def _replace(path: str, text: str | None) -> None:
+    """Write a config, or remove it when text is None."""
+    if text is not None:
+        os.makedirs(CONF_DIR, exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+        return
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(path)
+    with contextlib.suppress(OSError):
+        # Take the directories Dendrite created with it, once they are empty.
+        os.removedirs(CONF_DIR)
+
+
+def _install(path: str, text: str | None, activate=None) -> None:
+    """Put a config in place (or remove it) and make PipeWire act on it.
+
+    If PipeWire refuses, the previous config is restored, so a failed
+    change never leaves a filter that looks on but is not running.
+    """
+    previous = _read(path)
+    _replace(path, text)
+    try:
+        (activate or reload)()
+    except SoundError:
+        _replace(path, previous)
+        with contextlib.suppress(SoundError):
+            reload()
+        raise
 
 
 def _target_of(path: str) -> str | None:
     """The output a generated config sends its sound to."""
-    try:
-        with open(path) as fh:
-            match = re.search(
-                r'target\.object = ("(?:[^"\\]|\\.)*")', fh.read())
-    except OSError:
-        return None
+    match = re.search(r'target\.object = ("(?:[^"\\]|\\.)*")', _read(path) or "")
     return json.loads(match.group(1)) if match else None
 
 
@@ -149,17 +171,30 @@ def surround_enabled() -> bool:
     return os.path.exists(SURROUND_CONF)
 
 
+def _systemctl(*args: str) -> str:
+    return _run(["systemctl", "--user", *args])
+
+
 def reload() -> None:
-    """Make PipeWire's filter-chain service pick up the current configs."""
-    service = "filter-chain.service"
+    """Make PipeWire's filter-chain service pick up the current configs.
+
+    The service is off on most systems. Dendrite switches it on for its
+    first filter and off again after its last, but leaves it alone if it
+    was already on: it may be running filters that are not ours.
+    """
+    ours = config.load().get(config.SERVICE_SECTION, {}).get("started")
     if eq_enabled() or surround_enabled():
-        _run(["systemctl", "--user", "enable", service])
-        _run(["systemctl", "--user", "restart", service])
-    elif os.path.isdir(CONF_DIR) and os.listdir(CONF_DIR):
-        # Someone else's filters live here too; leave the service to them.
-        _run(["systemctl", "--user", "try-restart", service])
+        try:
+            _systemctl("is-enabled", "--quiet", SERVICE)
+        except SoundError:
+            config.update(config.SERVICE_SECTION, {"started": True})
+            _systemctl("enable", SERVICE)
+        _systemctl("restart", SERVICE)
+    elif ours:
+        config.remove(config.SERVICE_SECTION)
+        _systemctl("disable", "--now", SERVICE)
     else:
-        _run(["systemctl", "--user", "disable", "--now", service])
+        _systemctl("try-restart", SERVICE)
 
 
 # -- equalizer -----------------------------------------------------------------
@@ -255,16 +290,18 @@ def _retune_eq(gains, bass_boost: float) -> bool:
 def enable_eq(sink: str, gains, bass_boost: float = 0.0) -> None:
     """Turn the EQ on, or update it if it is already running."""
     same_output = _target_of(EQ_CONF) == sink
-    _write(EQ_CONF, eq_config(sink, gains, bass_boost))
-    # A restart interrupts playback, so only do it when the graph itself
-    # has to change; new gains can be pushed into the running filters.
-    if not (same_output and _retune_eq(gains, bass_boost)):
-        reload()
+
+    def activate():
+        # A restart interrupts playback, so only do it when the graph itself
+        # has to change; new gains can be pushed into the running filters.
+        if not (same_output and _retune_eq(gains, bass_boost)):
+            reload()
+
+    _install(EQ_CONF, eq_config(sink, gains, bass_boost), activate)
 
 
 def disable_eq() -> None:
-    _remove(EQ_CONF)
-    reload()
+    _install(EQ_CONF, None)
 
 
 # -- virtual surround ------------------------------------------------------------
@@ -323,10 +360,8 @@ def surround_config(sink: str, hrir_path: str) -> str:
 
 
 def enable_surround(sink: str, hrir_path: str) -> None:
-    _write(SURROUND_CONF, surround_config(sink, os.path.abspath(hrir_path)))
-    reload()
+    _install(SURROUND_CONF, surround_config(sink, os.path.abspath(hrir_path)))
 
 
 def disable_surround() -> None:
-    _remove(SURROUND_CONF)
-    reload()
+    _install(SURROUND_CONF, None)

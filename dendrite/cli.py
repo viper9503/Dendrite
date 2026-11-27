@@ -43,10 +43,12 @@ def _switch(values, read, write) -> None:
     print(_onoff(read()))
 
 
+def _hz(freq: int) -> str:
+    return f"{freq / 1000:g}k" if freq >= 1000 else str(freq)
+
+
 def _bands_text(freqs, bands) -> str:
-    def label(freq):
-        return f"{freq / 1000:g}k" if freq >= 1000 else str(freq)
-    return "  ".join(f"{label(f)}:{b:+d}" for f, b in zip(freqs, bands))
+    return "  ".join(f"{_hz(f)}:{b:+d}" for f, b in zip(freqs, bands))
 
 
 def _lighting_text(lighting: nm.Lighting | None) -> str | None:
@@ -211,44 +213,58 @@ def cmd_speakers(args) -> None:
 
 
 # -- PC-side sound -----------------------------------------------------------
-def _resolve_sink(keyword: str | None, fallback_keyword: str) -> str:
-    wanted = keyword or fallback_keyword
-    name = sound.find_sink(wanted)
+def _resolve_sink(keyword: str) -> str:
+    name = sound.find_sink(keyword)
     if name is None:
         raise sound.SoundError(
-            f"no output matching {wanted!r}; see 'dendrite sound sinks'")
+            f"no output matching {keyword!r}; see 'dendrite sound sinks'")
     return name
 
 
 def cmd_sound(args) -> None:
+    # The panel's controller owns these settings, so the command line and
+    # the panel always agree on what is on and with which values.
+    from .panel import SoundController
+    controller = SoundController()
     action, values = args.action, args.values
     if action == "sinks":
         for name, description in sound.list_sinks():
             print(f"{name:<70} {description}")
-    elif action == "eq":
-        if values and values[0].lower() == "off":
-            sound.disable_eq()
-            print("software EQ off")
-            return
+        return
+
+    changes = {}
+    if values and values[0].lower() == "off":
+        changes[f"{action}_enabled"] = False
+    elif values and action == "eq":
         if len(values) != len(sound.EQ_BAND_HZ):
             raise ValueError(
                 f"give {len(sound.EQ_BAND_HZ)} band gains in dB (or 'off')")
-        sink = _resolve_sink(args.sink, "nommo")
-        sound.enable_eq(sink, [float(v) for v in values], args.bass)
-        if args.default:
-            sound.set_default_sink(sound.EQ_SINK)
-        print(f"software EQ on -> {sink} (output device '{sound.EQ_LABEL}')")
-    elif action == "surround":
-        if not values or values[0].lower() == "off":
-            sound.disable_surround()
-            print("virtual surround off")
-            return
-        sink = _resolve_sink(args.sink, "blackshark")
-        sound.enable_surround(sink, values[0])
-        if args.default:
-            sound.set_default_sink(sound.SURROUND_SINK)
-        print(f"virtual surround on -> {sink} "
-              f"(output device '{sound.SURROUND_LABEL}')")
+        changes = {"eq_gains": [float(v) for v in values],
+                   "eq_bass": args.bass, "eq_enabled": True}
+    elif values:
+        changes = {"surround_hrir": values[0], "surround_enabled": True}
+    if changes and args.sink:
+        changes[f"{action}_sink"] = _resolve_sink(args.sink)
+    if changes:
+        controller.apply(changes)
+
+    state = controller.read()
+    if not state["present"]:
+        raise sound.SoundError(state["problem"])
+    if not state[f"{action}_enabled"]:
+        print("off")
+        return
+    labels = {sink["value"]: sink["label"] for sink in state["sinks"]}
+    output = labels.get(state[f"{action}_sink"], state[f"{action}_sink"])
+    if action == "eq":
+        gains = [round(gain) if gain == round(gain) else gain
+                 for gain in state["eq_gains"]]
+        print(f"on, playing through {output}")
+        print("  ".join(f"{_hz(f)}:{g:+}" for f, g in zip(sound.EQ_BAND_HZ, gains))
+              + f"  bass:+{state['eq_bass']:g}")
+    else:
+        print(f"on, playing through {output}")
+        print(state["surround_hrir"])
 
 
 # -- diagnostics -------------------------------------------------------------
@@ -338,17 +354,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     snd = sub.add_parser(
         "sound", help="software EQ and virtual surround (PipeWire)",
-        epilog="examples: dendrite sound eq 4 3 1 0 0 0 0 1 2 3 | "
+        description="Run an action without a value to see whether it is on. "
+                    "Turning a filter on routes all sound through it.",
+        epilog="examples: dendrite sound eq 4 3 1 0 0 0 0 1 2 3 --bass 3 | "
                "dendrite sound eq off | "
-               "dendrite sound surround ~/hrir.wav --default | "
+               "dendrite sound surround ~/hrir.wav | "
                "dendrite sound surround off")
     snd.add_argument("action", choices=["sinks", "eq", "surround"])
     snd.add_argument("values", nargs="*")
-    snd.add_argument("--sink", help="part of the output's name")
+    snd.add_argument("--sink", help="part of the name of the output to play "
+                                    "through (see 'dendrite sound sinks')")
     snd.add_argument("--bass", type=float, default=0.0,
                      help="bass boost in dB, 0..12")
-    snd.add_argument("--default", action="store_true",
-                     help="make the processed output the default device")
     snd.set_defaults(func=cmd_sound)
 
     raw = sub.add_parser("raw", help="send a raw command (hex bytes)")

@@ -303,7 +303,8 @@ class SoundController:
         for key, keyword in self.PREFERRED_OUTPUT.items():
             if state[key] not in names:
                 state[key] = next(
-                    (name for name in names if keyword in name.lower()),
+                    (name for name, label in sinks
+                     if keyword in f"{name} {label}".lower()),
                     names[0] if names else None)
         return {
             "present": True,
@@ -322,11 +323,9 @@ class SoundController:
         for key in self.PREFERRED_OUTPUT:
             if key in parsed and parsed[key] not in outputs:
                 raise ValueError(f"{key}: no such output device")
+        if "surround_hrir" in parsed:
+            parsed["surround_hrir"] = os.path.expanduser(parsed["surround_hrir"])
         wanted = {**before, **parsed}
-        wanted["surround_hrir"] = os.path.expanduser(wanted["surround_hrir"])
-        if wanted["surround_enabled"]:
-            check_hrir(wanted["surround_hrir"])
-        config.update("sound", {key: wanted[key] for key in self.REMEMBERED})
 
         def touched(prefix: str) -> bool:
             return any(key.startswith(prefix) for key in parsed)
@@ -339,12 +338,21 @@ class SoundController:
                     wanted["eq_sink"], wanted["eq_gains"], wanted["eq_bass"]),
                 disable=sound.disable_eq)
         if touched("surround_"):
+            if wanted["surround_enabled"]:
+                check_hrir(wanted["surround_hrir"])
             self._switch(
                 wanted["surround_enabled"], before["surround_enabled"],
                 sound.SURROUND_SINK, wanted["surround_sink"],
                 enable=lambda: sound.enable_surround(
                     wanted["surround_sink"], wanted["surround_hrir"]),
                 disable=sound.disable_surround)
+
+        # Saved last, so a change PipeWire refused is not remembered. Only
+        # what was actually chosen is kept: an output that was picked
+        # automatically should keep following the hardware.
+        chosen = {key: parsed[key] for key in self.REMEMBERED if key in parsed}
+        if chosen:
+            config.update("sound", {**config.load().get("sound", {}), **chosen})
 
     @staticmethod
     def _switch(wanted: bool, was_on: bool, virtual_sink: str,
@@ -358,8 +366,16 @@ class SoundController:
             if not hardware_sink:
                 raise ValueError("pick an output device first")
             enable()
-            if not was_on:
+            if was_on:
+                return
+            try:
                 sound.set_default_sink(virtual_sink)
+            except sound.SoundError:
+                # The new output never appeared, so PipeWire could not build
+                # the filter. Take it out again rather than leave it half on.
+                disable()
+                raise sound.SoundError(
+                    "PipeWire could not start the filter") from None
         elif was_on:
             was_default = sound.default_sink() == virtual_sink
             disable()
@@ -376,6 +392,8 @@ def check_hrir(path: str) -> None:
     try:
         with wave.open(path, "rb") as audio:
             channels = audio.getnchannels()
+    except OSError as exc:
+        raise ValueError(f"cannot read {path}: {exc.strerror or exc}") from None
     except (wave.Error, EOFError):
         return  # not a format the wave module reads; let PipeWire judge it
     if channels != sound.HESUVI_CHANNELS:

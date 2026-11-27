@@ -1,6 +1,7 @@
 """Validation of changes coming from the web UI, and the hub that carries them."""
 
 import unittest
+from unittest import mock
 
 from dendrite import sound
 from dendrite.demo import build_demo_hub
@@ -134,24 +135,101 @@ class Hub(unittest.TestCase):
         self.assertTrue(self.hub.had_listener)
         self.assertLess(self.hub.idle_seconds(), 1)
 
+class SoundSettings(unittest.TestCase):
+    """SoundController.apply, with PipeWire replaced by recorders."""
 
-class SoundConfig(unittest.TestCase):
-    def test_equalizer_config(self):
-        conf = sound.eq_config("some_sink", [3, 0, 0, 0, 0, 0, 0, 0, 0, -2], 2)
-        self.assertEqual(conf.count("bq_peaking"), 10)
-        # Largest boost (3 dB) plus bass boost (2 dB) is taken off up front.
-        self.assertIn('name = preamp label = bq_highshelf '
-                      'control = { "Freq" = 0.0 "Q" = 1.0 "Gain" = -5.0 }', conf)
-        self.assertIn('target.object = "some_sink"', conf)
-        self.assertIn(f'node.name = "{sound.EQ_SINK}"', conf)
+    SINKS = [("speakers_sink", "Nommo Chroma"), ("phones_sink", "BlackShark V3 X")]
 
-    def test_equalizer_rejects_out_of_range(self):
-        with self.assertRaises(ValueError):
-            sound.eq_config("sink", [13] + [0] * 9)
-        with self.assertRaises(ValueError):
-            sound.eq_config("sink", [0] * 9)
-        with self.assertRaises(ValueError):
-            sound.eq_config("sink", [0] * 10, bass_boost=13)
+    def setUp(self):
+        import tempfile
+        from dendrite import config
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.on = set()
+        self.calls = []
+        self.default = "speakers_sink"
+
+        def switch(name, enabled):
+            def run(*args):
+                self.calls.append((name, *args))
+                (self.on.add if enabled else self.on.discard)(name.split("_")[1])
+            return run
+
+        def set_default(name):
+            self.calls.append(("set_default", name))
+            self.default = name
+
+        replacements = {
+            "list_sinks": lambda: list(self.SINKS),
+            "eq_enabled": lambda: "eq" in self.on,
+            "surround_enabled": lambda: "surround" in self.on,
+            "enable_eq": switch("enable_eq", True),
+            "disable_eq": switch("disable_eq", False),
+            "enable_surround": switch("enable_surround", True),
+            "disable_surround": switch("disable_surround", False),
+            "default_sink": lambda: self.default,
+            "set_default_sink": set_default,
+        }
+        for name, replacement in replacements.items():
+            patcher = mock.patch.object(sound, name, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(config, "PATH", f"{self.folder}/config.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.config = config
+        self.controller = SoundController()
+
+    def test_outputs_default_to_the_device_they_suit(self):
+        state = self.controller.read()
+        self.assertEqual(state["eq_sink"], "speakers_sink")
+        self.assertEqual(state["surround_sink"], "phones_sink")
+
+    def test_turning_the_equalizer_on_routes_sound_through_it(self):
+        self.controller.apply({"eq_enabled": True, "eq_gains": [3] + [0] * 9})
+        self.assertIn(("enable_eq", "speakers_sink", [3.0] + [0.0] * 9, 0.0), self.calls)
+        self.assertEqual(self.default, sound.EQ_SINK)
+        self.controller.apply({"eq_enabled": False})
+        self.assertEqual(self.default, "speakers_sink")
+
+    def test_only_outputs_that_exist_are_accepted(self):
+        for key in ("eq_sink", "surround_sink"):
+            with self.subTest(key), self.assertRaisesRegex(ValueError, "no such output"):
+                self.controller.apply({key: 'x"\n} context.exec = [ ]'})
+        self.assertEqual(self.calls, [])
+
+    def test_only_what_was_chosen_is_remembered(self):
+        self.controller.apply({"eq_bass": 4})
+        self.assertEqual(self.config.load()["sound"], {"eq_bass": 4.0})
+
+    def test_a_refused_change_is_not_remembered(self):
+        with mock.patch.object(sound, "enable_eq", side_effect=sound.SoundError("no")):
+            with self.assertRaises(sound.SoundError):
+                self.controller.apply({"eq_enabled": True, "eq_bass": 9})
+        self.assertNotIn("sound", self.config.load())
+
+    def test_equalizer_edits_do_not_depend_on_the_surround_file(self):
+        self.on.add("surround")  # switched on elsewhere, file no longer there
+        self.controller.apply({"eq_bass": 2})
+        self.assertEqual(self.config.load()["sound"]["eq_bass"], 2.0)
+
+    def test_surround_needs_a_usable_file(self):
+        with self.assertRaisesRegex(ValueError, "choose an impulse response"):
+            self.controller.apply({"surround_enabled": True})
+        with self.assertRaisesRegex(ValueError, "no such file"):
+            self.controller.apply({"surround_enabled": True,
+                                   "surround_hrir": f"{self.folder}/missing.wav"})
+        self.assertEqual(self.calls, [])
+
+    def test_a_filter_that_never_appears_is_taken_out_again(self):
+        def never(name):
+            raise sound.SoundError("no such sink")
+
+        with mock.patch.object(sound, "set_default_sink", never):
+            with self.assertRaisesRegex(sound.SoundError, "could not start"):
+                self.controller.apply({"eq_enabled": True})
+        self.assertNotIn("eq", self.on)
 
 
 if __name__ == "__main__":
