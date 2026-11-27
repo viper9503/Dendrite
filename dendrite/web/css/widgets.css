@@ -151,3 +151,180 @@
   opacity: 0.5;
   pointer-events: none;
 }
+
+/* -- Speaker lighting preview ----------------------------------------------- */
+
+/* Animatable custom properties: the rainbow's start angle and the hue. */
+@property --angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --hue {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* The stage stays dark in both themes: it is a picture of lit hardware. */
+.stage {
+  --c1: #00ff66;
+  --c2: #00ff66;
+  --level: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(28px, 10%, 120px);
+  min-height: 240px;
+  padding: var(--space-6) var(--space-4) var(--space-6);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: radial-gradient(90% 70% at 50% 110%, #1b2130, #0c0f15 70%);
+}
+
+.speaker {
+  display: grid;
+  justify-items: center;
+  width: 150px;
+}
+
+.speaker-face {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  aspect-ratio: 1;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #414959, #161a22 72%);
+  box-shadow: inset 0 -8px 16px rgb(0 0 0 / 0.45), 0 10px 24px rgb(0 0 0 / 0.5);
+}
+
+.speaker-cone {
+  width: 64%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #0a0c10 0 17%,
+    #2a303c 18% 20%,
+    #141820 21% 60%,
+    #303746 61% 64%,
+    #1a1e27 65%
+  );
+}
+
+.speaker-stem {
+  width: 16px;
+  height: 22px;
+  margin-top: -2px;
+  background: linear-gradient(90deg, #171b23, #333a48 50%, #171b23);
+}
+
+/* The base is a disc seen at a shallow angle. Its LED ring runs round the
+   rim and throws a glow on the desk underneath. */
+.speaker-base {
+  position: relative;
+  width: 138px;
+  height: 40px;
+  margin-top: -6px;
+}
+
+.speaker-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 30%, #2b313d, #12151c 75%);
+}
+
+.ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: var(--c1);
+  opacity: var(--level);
+  mask: radial-gradient(ellipse closest-side, transparent 80%, #000 83%);
+}
+
+.ring-glow {
+  inset: -10px -14px -22px;
+  opacity: calc(var(--level) * 0.6);
+  filter: blur(16px);
+  mask: none;
+}
+
+.stage[data-effect="off"] .ring {
+  background: #2a303c;
+  opacity: 1;
+}
+
+.stage[data-effect="off"] .ring-glow {
+  display: none;
+}
+
+/* Breathing: fade out and back; with two colors they take turns. */
+.stage[data-effect="breathing"] .ring {
+  animation: breathe 4s ease-in-out infinite;
+}
+
+.stage[data-effect="breathing"][data-colors="2"] .ring {
+  animation: breathe-pair 8s ease-in-out infinite;
+}
+
+.stage[data-effect="breathing"][data-colors="0"] .ring {
+  background: hsl(var(--hue) 100% 55%);
+  animation: breathe 4s ease-in-out infinite, hue-cycle 24s steps(6) infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.04;
+  }
+}
+
+@keyframes breathe-pair {
+  0%, 100% { background: var(--c1); opacity: var(--level); }
+  24% { background: var(--c1); opacity: 0.04; }
+  26% { background: var(--c2); opacity: 0.04; }
+  50% { background: var(--c2); opacity: var(--level); }
+  74% { background: var(--c2); opacity: 0.04; }
+  76% { background: var(--c1); opacity: 0.04; }
+}
+
+/* Spectrum cycling: the whole ring drifts through the hues together. */
+.stage[data-effect="spectrum"] .ring {
+  background: hsl(var(--hue) 100% 55%);
+  animation: hue-cycle 9s linear infinite;
+}
+
+@keyframes hue-cycle {
+  to {
+    --hue: 360;
+  }
+}
+
+/* Wave: a rainbow traveling round the ring, the right speaker half a turn
+   behind the left so it reads as one movement across the desk. */
+.stage[data-effect="wave"] .ring {
+  background: conic-gradient(
+    from var(--angle),
+    #ff2a2a, #ffd500, #3dff3d, #00e5ff, #3d5bff, #ff2ad4, #ff2a2a
+  );
+  animation: wave-turn 3.2s linear infinite;
+}
+
+.stage[data-effect="wave"] .speaker-right .ring {
+  animation-delay: -1.6s;
+}
+
+.stage[data-effect="wave"][data-direction="right"] .ring {
+  animation-direction: reverse;
+}
+
+@keyframes wave-turn {
+  to {
+    --angle: 360deg;
+  }
+}
