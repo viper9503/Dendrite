@@ -60,6 +60,17 @@ def _run(args: list[str]) -> str:
     return result.stdout
 
 
+def _quote(text: str) -> str:
+    """A name or path as a string literal in PipeWire's config syntax.
+
+    Everything written into a config goes through here, so that no value
+    can break out of its quotes and add settings of its own.
+    """
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in text):
+        raise ValueError("names and paths cannot contain control characters")
+    return json.dumps(text, ensure_ascii=False)
+
+
 # -- outputs -------------------------------------------------------------------
 def list_sinks() -> list[tuple[str, str]]:
     """Hardware outputs as (node name, description), without our own."""
@@ -123,10 +134,11 @@ def _target_of(path: str) -> str | None:
     """The output a generated config sends its sound to."""
     try:
         with open(path) as fh:
-            match = re.search(r'target\.object = "([^"]*)"', fh.read())
+            match = re.search(
+                r'target\.object = ("(?:[^"\\]|\\.)*")', fh.read())
     except OSError:
         return None
-    return match.group(1) if match else None
+    return json.loads(match.group(1)) if match else None
 
 
 def eq_enabled() -> bool:
@@ -203,13 +215,13 @@ def eq_config(sink: str, gains, bass_boost: float = 0.0) -> str:
       playback.props = {
         node.name = "%s_out"
         node.passive = true
-        target.object = "%s"
+        target.object = %s
       }
     }
   }
 ]
 """ % (EQ_LABEL, EQ_LABEL, "\n          ".join(nodes),
-       "\n          ".join(links), EQ_SINK, EQ_SINK, sink)
+       "\n          ".join(links), EQ_SINK, EQ_SINK, _quote(sink))
 
 
 def _node_id(node_name: str) -> int | None:
@@ -266,8 +278,8 @@ def surround_config(sink: str, hrir_path: str) -> str:
         for side, index in (("L", left), ("R", right)):
             nodes.append(
                 '{ type = builtin label = convolver name = conv%s_%s '
-                'config = { filename = "%s" channel = %d } }'
-                % (channel, side, hrir_path, index))
+                'config = { filename = %s channel = %d } }'
+                % (channel, side, _quote(hrir_path), index))
             links.append('{ output = "copy%s:Out" input = "conv%s_%s:In" }'
                          % (channel, channel, side))
             links.append('{ output = "conv%s_%s:Out" input = "mix%s:In %d" }'
@@ -300,14 +312,14 @@ def surround_config(sink: str, hrir_path: str) -> str:
         node.passive = true
         audio.channels = 2
         audio.position = [ FL FR ]
-        target.object = "%s"
+        target.object = %s
       }
     }
   }
 ]
 """ % (SURROUND_LABEL, SURROUND_LABEL, "\n          ".join(nodes),
        "\n          ".join(links), " ".join(inputs), SURROUND_SINK,
-       SURROUND_SINK, sink)
+       SURROUND_SINK, _quote(sink))
 
 
 def enable_surround(sink: str, hrir_path: str) -> None:

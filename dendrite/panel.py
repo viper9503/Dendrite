@@ -318,6 +318,10 @@ class SoundController:
         before = self.read()
         if not before["present"]:
             raise sound.SoundError(before["problem"])
+        outputs = {sink["value"] for sink in before["sinks"]}
+        for key in self.PREFERRED_OUTPUT:
+            if key in parsed and parsed[key] not in outputs:
+                raise ValueError(f"{key}: no such output device")
         wanted = {**before, **parsed}
         wanted["surround_hrir"] = os.path.expanduser(wanted["surround_hrir"])
         if wanted["surround_enabled"]:
