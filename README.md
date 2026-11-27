@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/python-3.9%2B-ff8a4c?style=flat-square" alt="Python 3.9 or newer">
   <img src="https://img.shields.io/badge/dependencies-none-ff8a4c?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/audio-PipeWire-ff8a4c?style=flat-square" alt="Audio: PipeWire">
+  <img src="https://img.shields.io/badge/license-GPL--2.0--or--later-ff8a4c?style=flat-square" alt="License: GPL-2.0-or-later">
 </p>
 
 <p align="center">
@@ -271,6 +272,12 @@ Wire formats, tested and untested commands, and the devices' event reports
 are written down in [docs/protocol.md](docs/protocol.md). They come from
 [openrazer](https://github.com/openrazer/openrazer) and from the command
 definitions and logs of Razer Synapse 4.
+
+## License
+
+Dendrite is free software under the
+[GNU General Public License, version 2 or later](LICENSE), the same license
+as OpenRazer, whose protocol work it builds on.
 
 ---
 
