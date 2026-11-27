@@ -33,9 +33,25 @@ function setUpThemeToggle() {
   button.addEventListener("click", () => paint(window.dendriteTheme.toggle()));
 }
 
+/**
+ * In its own window (see launcher.py) the panel should behave like an app:
+ * the shortcuts that would open browser windows or tabs do nothing. In a
+ * normal tab the browser keeps them, and this handler never sees them.
+ */
+function actLikeAnApp() {
+  if (!new URLSearchParams(location.search).has("app")) return;
+  const browserShortcuts = new Set(["n", "t", "o"]);
+  addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && browserShortcuts.has(event.key.toLowerCase())) {
+      event.preventDefault();
+    }
+  });
+}
+
 async function start() {
   document.getElementById("brand").prepend(svg(icons.logo));
   setUpThemeToggle();
+  actLikeAnApp();
 
   const main = document.getElementById("main");
   let panel;
@@ -75,9 +91,11 @@ async function start() {
       },
     });
     const page = factory({ capabilities, section });
+    // A button, not a link: links make the browser show their address in
+    // a corner of the window on hover, which an app should not do.
     const link = h(
-      "a.nav-item",
-      { href: `#${name}` },
+      "button.nav-item",
+      { type: "button", onclick: () => (location.hash = name) },
       h("span.nav-icon", {}, svg(icons[page.icon])),
       h("span", {}, h("div.nav-title", {}, page.title), h("div.nav-status", {}, dot, statusText)),
     );

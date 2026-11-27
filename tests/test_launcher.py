@@ -16,7 +16,7 @@ class OpenInBrowser(unittest.TestCase):
                 mock.patch("webbrowser.open") as tab:
             launcher.open_in_browser(URL)
         command = popen.call_args.args[0]
-        self.assertEqual(command[:2], ["/usr/bin/chromium", f"--app={URL}"])
+        self.assertEqual(command[:2], ["/usr/bin/chromium", f"--app={URL}?app"])
         tab.assert_not_called()
 
     def test_falls_back_to_a_tab_without_one(self):

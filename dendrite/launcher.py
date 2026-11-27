@@ -25,8 +25,9 @@ def open_in_browser(url: str, app_window: bool = True) -> None:
         for name in APP_WINDOW_BROWSERS:
             browser = shutil.which(name)
             if browser:
+                # "?app" tells the page it has a window to itself.
                 subprocess.Popen(
-                    [browser, f"--app={url}", f"--window-size={WINDOW_SIZE}"],
+                    [browser, f"--app={url}?app", f"--window-size={WINDOW_SIZE}"],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, start_new_session=True)
                 return
