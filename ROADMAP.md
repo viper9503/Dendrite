@@ -34,8 +34,10 @@ Roughly in the order that makes sense to build.
    running after its window is closed. A small systemd user service would
    make these possible:
    - a tray icon with the headset's battery, and a low-battery notification
-   - instant updates from the devices' own events (battery, mute button,
-     volume and bass knobs) instead of asking every few seconds
+   - updates driven by the devices' own events (battery, mute button,
+     volume and bass knobs). Today the panel asks instead: the bass knob
+     five times a second and the mute button once a second while their page
+     is open, everything else every few seconds
    - animated lighting drawn on the PC, including Synapse's Audio Meter and
      Tidal effects, and lighting that reacts to the music
    - lights off when the screen sleeps or locks
