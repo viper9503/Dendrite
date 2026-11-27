@@ -9,7 +9,6 @@ or a button on the device itself.
 from __future__ import annotations
 
 import queue
-import sys
 import threading
 import time
 from typing import Any, Protocol
@@ -42,6 +41,7 @@ class Hub:
         self._listeners: set[queue.Queue] = set()
         self._guard = threading.Lock()
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._last_listener_seen = time.monotonic()
         self._had_listener = False
 
@@ -53,13 +53,12 @@ class Hub:
         with self._guard:
             return dict(self._state)
 
-    def refresh(self, name: str | None = None) -> None:
-        """Re-read one section, or all of them, and publish what changed."""
+    def refresh(self) -> None:
+        """Re-read every section and publish what changed."""
         changed = False
-        for section in ([name] if name else list(self._controllers)):
-            with self._locks[section]:
-                fresh = self._controllers[section].read()
-            changed |= self._store(section, fresh)
+        for name in self._controllers:
+            with self._locks[name]:
+                changed |= self._store(name, self._read(name))
         if changed:
             self._publish()
 
@@ -71,12 +70,20 @@ class Hub:
             try:
                 self._controllers[name].apply(changes)
             finally:
-                # Re-read even after a failure: a batch may have been
-                # applied halfway, and the panel should show the truth.
-                fresh = self._controllers[name].read()
-        if self._store(name, fresh):
-            self._publish()
+                # Re-read even after a failure: a batch may have been applied
+                # halfway, or the device may have gone away, and the panel
+                # should show the truth either way.
+                fresh = self._read(name)
+                if self._store(name, fresh):
+                    self._publish()
         return fresh
+
+    def _read(self, name: str) -> State:
+        """A section's state. A controller that fails reads as unavailable."""
+        try:
+            return self._controllers[name].read()
+        except Exception as exc:  # noqa: BLE001 - one section must not sink the rest
+            return {"present": True, "online": False, "problem": str(exc)}
 
     def _store(self, name: str, fresh: State) -> bool:
         with self._guard:
@@ -91,6 +98,8 @@ class Hub:
         with self._guard:
             self._listeners.add(listener)
             self._had_listener = True
+        # Nobody was polling while nobody watched, so the state may be old.
+        self._wake.set()
         return listener
 
     def unsubscribe(self, listener: queue.Queue) -> None:
@@ -133,12 +142,10 @@ class Hub:
             with self._guard:
                 watched = bool(self._listeners)
             if watched:
-                try:
-                    self.refresh()
-                except Exception as exc:  # noqa: BLE001 - keep polling
-                    # One bad read must not end live updates for good.
-                    print(f"dendrite: could not refresh: {exc}", file=sys.stderr)
-            self._stop.wait(self.POLL_SECONDS)
+                self.refresh()
+            self._wake.wait(self.POLL_SECONDS)
+            self._wake.clear()
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()

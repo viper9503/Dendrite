@@ -2,9 +2,11 @@
 
 import http.client
 import json
+import socket
 import threading
 import time
 import unittest
+from unittest import mock
 
 from dendrite import __version__
 from dendrite.demo import build_demo_hub
@@ -64,6 +66,15 @@ class Api(ServerCase):
         self.assertEqual(self.json("POST", "/api/toaster", {"on": True})[0], 404)
         self.assertEqual(self.json("GET", "/api/nothing")[0], 404)
 
+    def test_an_unexpected_failure_is_answered_not_dropped(self):
+        controller = self.server.hub._controllers["headset"]
+        with mock.patch.object(controller, "apply", side_effect=RuntimeError("boom")), \
+                mock.patch("traceback.print_exc"):
+            status, reply = self.json("POST", "/api/headset", {"dnd": True})
+        self.assertEqual(status, 500)
+        self.assertIn("boom", reply["error"])
+        self.assertIn("battery", reply["state"])
+
     def test_body_must_be_a_json_object(self):
         for body in ("[1, 2]", "not json", '"text"'):
             with self.subTest(body):
@@ -110,6 +121,24 @@ class Protection(ServerCase):
         status, _reply = self.json("POST", "/api/headset", "x" * 70_000)
         self.assertEqual(status, 400)
 
+    def test_other_sites_cannot_read_the_api_either(self):
+        for headers in ({"Origin": "https://evil.example"},
+                        {"Sec-Fetch-Site": "cross-site"},
+                        {"Sec-Fetch-Site": "same-site"}):
+            for path in ("/api/panel", "/api/events", "/api/ping"):
+                with self.subTest(headers=headers, path=path):
+                    self.assertEqual(self.request("GET", path, headers=headers)[0], 403)
+
+    def test_the_panel_itself_and_scripts_can(self):
+        for headers in ({}, {"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"},
+                        {"Origin": f"http://localhost:{self.port}", "Host": f"localhost:{self.port}"}):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.request("GET", "/api/panel", headers=headers)[0], 200)
+
+    def test_a_link_from_another_site_can_still_open_the_page(self):
+        status, _headers, _body = self.request("GET", "/", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 200)
+
 
 class StaticFiles(ServerCase):
     def test_index(self):
@@ -127,6 +156,13 @@ class StaticFiles(ServerCase):
                 status, headers, _body = self.request("GET", path)
                 self.assertEqual(status, 200)
                 self.assertTrue(headers["Content-Type"].startswith(expected))
+
+    def test_a_nul_byte_in_the_path_is_just_not_found(self):
+        # http.client refuses to send this, so speak HTTP by hand.
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as raw:
+            raw.sendall(f"GET /css/\x00.css HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n\r\n".encode())
+            status_line = raw.makefile("rb").readline()
+        self.assertIn(b" 404 ", status_line)
 
     def test_cannot_escape_the_web_root(self):
         for path in ("/../server.py", "/../../etc/passwd", "/css/../../hub.py",
@@ -178,6 +214,14 @@ class Lifetime(unittest.TestCase):
         _hub, _thread, url = self.run_server(STARTUP_GRACE_SECONDS=30)
         port = int(url.rsplit(":", 1)[1].strip("/"))
         self.assertEqual(find_running(port), url)
+
+    def test_something_else_on_the_port_is_not_mistaken_for_a_panel(self):
+        import io
+        from dendrite.server import find_running
+        for body in (b"[1, 2]", b'{"app": "other"}', b"<html>", b'"dendrite"'):
+            with self.subTest(body), \
+                    mock.patch("urllib.request.urlopen", return_value=io.BytesIO(body)):
+                self.assertIsNone(find_running(1))
 
 class ClosedTab(ServerCase):
     def test_a_closed_tab_stops_counting_as_a_viewer(self):

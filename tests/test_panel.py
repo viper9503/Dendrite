@@ -135,6 +135,55 @@ class Hub(unittest.TestCase):
         self.assertTrue(self.hub.had_listener)
         self.assertLess(self.hub.idle_seconds(), 1)
 
+class HubFailures(unittest.TestCase):
+    class Flaky:
+        """A controller whose device goes away when it is written to."""
+
+        def __init__(self):
+            self.online = True
+            self.broken_read = False
+
+        def describe(self):
+            return {}
+
+        def read(self):
+            if self.broken_read:
+                raise RuntimeError("unexpected reply")
+            return {"present": True, "online": self.online}
+
+        def apply(self, changes):
+            self.online = False
+            raise ValueError("device went away")
+
+    def setUp(self):
+        from dendrite.hub import Hub
+        self.flaky = self.Flaky()
+        self.steady = build_demo_hub()._controllers["speakers"]
+        self.hub = Hub({"flaky": self.flaky, "steady": self.steady})
+        self.hub.refresh()
+
+    def test_a_failed_change_still_shows_what_the_device_says_now(self):
+        listener = self.hub.subscribe()
+        with self.assertRaises(ValueError):
+            self.hub.apply("flaky", {"anything": 1})
+        self.assertFalse(self.hub.state()["flaky"]["online"])
+        self.assertFalse(listener.get(timeout=1)["flaky"]["online"])
+
+    def test_a_section_that_cannot_be_read_does_not_stop_the_others(self):
+        self.flaky.broken_read = True
+        self.steady._state["brightness"] = 5
+        self.hub.refresh()
+        state = self.hub.state()
+        self.assertEqual(state["flaky"]["problem"], "unexpected reply")
+        self.assertFalse(state["flaky"]["online"])
+        self.assertEqual(state["steady"]["brightness"], 5)
+
+    def test_a_new_viewer_wakes_the_poller(self):
+        self.assertFalse(self.hub._wake.is_set())
+        self.hub.subscribe()
+        self.assertTrue(self.hub._wake.is_set())
+
+
 class SoundSettings(unittest.TestCase):
     """SoundController.apply, with PipeWire replaced by recorders."""
 

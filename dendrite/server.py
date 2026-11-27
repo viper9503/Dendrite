@@ -7,7 +7,9 @@ Serves the static UI in dendrite/web and a small JSON API:
     POST /api/<section>  apply a JSON object of changes, returns the new state
 
 It listens on the loopback interface only, and refuses requests that a web
-page on another origin could have caused (see PanelHandler._trusted).
+page on another origin could have caused (see PanelHandler._trusted). There
+is no login: any program on this computer that can reach the port can use
+the API, just as it could open the devices itself.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ import queue
 import sys
 import threading
 import time
-import urllib.error
+import traceback
 import urllib.request
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -85,30 +87,38 @@ class PanelHandler(BaseHTTPRequestHandler):
         pass  # the panel reports its own errors; keep the terminal quiet
 
     # -- request checks ------------------------------------------------------
-    def _trusted(self, writing: bool) -> bool:
+    def _trusted(self, path: str, writing: bool) -> bool:
         """Reject requests that did not come from the panel itself.
 
         Checking Host stops DNS rebinding (a hostile site resolving its own
-        name to 127.0.0.1). Checking Origin and insisting on a JSON body
-        stops cross-site form posts.
+        name to 127.0.0.1). For the API, checking where the request came
+        from stops other sites from reading state or holding the event
+        stream open, and insisting on a JSON body stops cross-site form
+        posts.
         """
         port = self.server.server_port
         allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
         if self.headers.get("Host") not in allowed:
             return False
-        if not writing:
+        if not path.startswith("/api/"):
             return True
         origin = self.headers.get("Origin")
         if origin is not None and urlsplit(origin).netloc not in allowed:
             return False
+        # Sent by browsers on every request; absent from curl and scripts.
+        if self.headers.get("Sec-Fetch-Site", "same-origin") not in (
+                "same-origin", "none"):
+            return False
+        if not writing:
+            return True
         content_type = self.headers.get("Content-Type", "")
         return content_type.split(";")[0].strip() == "application/json"
 
     # -- routes --------------------------------------------------------------
     def do_GET(self):  # noqa: N802 - stdlib naming
-        if not self._trusted(writing=False):
-            return self._fail(HTTPStatus.FORBIDDEN, "request not allowed")
         path = urlsplit(self.path).path
+        if not self._trusted(path, writing=False):
+            return self._fail(HTTPStatus.FORBIDDEN, "request not allowed")
         hub = self.server.hub
         if path == "/api/ping":
             self._json({"app": APP_ID, "version": __version__})
@@ -124,11 +134,11 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._static(path)
 
     def do_POST(self):  # noqa: N802 - stdlib naming
-        if not self._trusted(writing=True):
-            return self._fail(HTTPStatus.FORBIDDEN, "request not allowed")
         path = urlsplit(self.path).path
         if not path.startswith("/api/"):
             return self._fail(HTTPStatus.NOT_FOUND, "no such endpoint")
+        if not self._trusted(path, writing=True):
+            return self._fail(HTTPStatus.FORBIDDEN, "request not allowed")
         section = path[len("/api/"):]
         try:
             changes = self._read_json()
@@ -145,6 +155,10 @@ class PanelHandler(BaseHTTPRequestHandler):
         except (HidError, SoundError) as exc:
             self._fail(HTTPStatus.SERVICE_UNAVAILABLE, str(exc),
                        state=hub.state()[section])
+        except Exception as exc:  # noqa: BLE001 - answer rather than hang up
+            traceback.print_exc()
+            self._fail(HTTPStatus.INTERNAL_SERVER_ERROR,
+                       f"unexpected error: {exc}", state=hub.state()[section])
 
     # -- helpers -------------------------------------------------------------
     def _read_json(self) -> dict:
@@ -184,8 +198,12 @@ class PanelHandler(BaseHTTPRequestHandler):
 
     def _static(self, url_path: str):
         relative = url_path.lstrip("/") or "index.html"
-        target = (WEB_ROOT / relative).resolve()
-        if not target.is_relative_to(WEB_ROOT) or not target.is_file():
+        try:
+            target = (WEB_ROOT / relative).resolve()
+            found = target.is_relative_to(WEB_ROOT) and target.is_file()
+        except (OSError, ValueError):  # e.g. a NUL byte in the path
+            found = False
+        if not found:
             return self._fail(HTTPStatus.NOT_FOUND, "not found")
         content_type = CONTENT_TYPES.get(
             target.suffix, "application/octet-stream")
@@ -228,10 +246,11 @@ def find_running(port: int = DEFAULT_PORT) -> str | None:
     url = f"http://127.0.0.1:{port}/"
     try:
         with urllib.request.urlopen(url + "api/ping", timeout=1.0) as reply:
-            if json.load(reply).get("app") == APP_ID:
-                return url
-    except (OSError, ValueError, urllib.error.URLError):
-        pass
+            answer = json.load(reply)
+    except (OSError, ValueError):
+        return None  # nothing there, or something that is not Dendrite
+    if isinstance(answer, dict) and answer.get("app") == APP_ID:
+        return url
     return None
 
 
