@@ -4,8 +4,8 @@ import argparse
 import sys
 
 from . import __version__, sound
-from . import blackshark as bs
-from . import nommo as nm
+from .devices import blackshark as bs
+from .devices import nommo as nm
 from .hidraw import DeviceNotFound, HidError
 
 
@@ -179,7 +179,7 @@ def cmd_nommo(args):
         elif action == "light":
             if not args.values:
                 raise ValueError(
-                    "usage: razerctl nommo light off|static RRGGBB|"
+                    "usage: dendrite nommo light off|static RRGGBB|"
                     "breathing [RRGGBB [RRGGBB]]|spectrum|wave [left|right]")
             effect = args.values[0].lower()
             rest = args.values[1:]
@@ -197,7 +197,7 @@ def _resolve_sink(keyword, fallback_keyword):
     name = sound.find_sink(keyword or fallback_keyword)
     if name is None:
         raise sound.SoundError(
-            "no output matching %r; see 'razerctl sound sinks'"
+            "no output matching %r; see 'dendrite sound sinks'"
             % (keyword or fallback_keyword))
     return name
 
@@ -219,7 +219,7 @@ def cmd_sound(args):
         sound.enable_eq(sink, [float(v) for v in args.values], args.bass)
         if args.default:
             sound.set_default_sink(sound.EQ_SINK)
-        print("software EQ on -> %s (output device 'Razer EQ')" % sink)
+        print("software EQ on -> %s (output device 'Dendrite EQ')" % sink)
     elif action == "surround":
         if not args.values or args.values[0].lower() == "off":
             sound.disable_surround()
@@ -230,7 +230,7 @@ def cmd_sound(args):
         if args.default:
             sound.set_default_sink(sound.SURROUND_SINK)
         print("virtual surround on -> %s (output device "
-              "'Razer Virtual 7.1 Surround')" % sink)
+              "'Dendrite Virtual Surround')" % sink)
 
 
 # -- diagnostics -------------------------------------------------------------
@@ -238,14 +238,14 @@ def cmd_raw(args):
     values = [int(v, 16) for v in args.bytes]
     if args.device == "headset":
         if len(values) < 2:
-            raise ValueError("usage: razerctl raw headset CLASS CMD [ARGS...]")
+            raise ValueError("usage: dendrite raw headset CLASS CMD [ARGS...]")
         with bs.BlackShark.open() as headset:
             print(_hex(headset.exchange(values[0], values[1],
                                         bytes(values[2:]))))
     else:
         if len(values) < 3:
             raise ValueError(
-                "usage: razerctl raw nommo CLASS CMD SIZE [ARGS...]")
+                "usage: dendrite raw nommo CLASS CMD SIZE [ARGS...]")
         with nm.Nommo.open() as speakers:
             print(_hex(speakers.exchange(values[0], values[1], values[2],
                                          bytes(values[3:]))))
@@ -305,11 +305,11 @@ def cmd_gui(args):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="razerctl",
+        prog="dendrite",
         description="Control the Razer Nommo Chroma and BlackShark V3 X "
                     "HyperSpeed on Linux.")
     parser.add_argument("--version", action="version",
-                        version="razerctl " + __version__)
+                        version="dendrite " + __version__)
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("status", help="show both devices").set_defaults(
@@ -318,9 +318,9 @@ def build_parser():
     headset = sub.add_parser(
         "headset", help="BlackShark V3 X HyperSpeed",
         description="Run an action without a value to read the setting.",
-        epilog="examples: razerctl headset eq game | "
-               "razerctl headset eq-bands 2 1 0 0 -1 0 1 2 3 2 | "
-               "razerctl headset sidetone 8 | razerctl headset auto-off 30")
+        epilog="examples: dendrite headset eq game | "
+               "dendrite headset eq-bands 2 1 0 0 -1 0 1 2 3 2 | "
+               "dendrite headset sidetone 8 | dendrite headset auto-off 30")
     headset.add_argument(
         "action", nargs="?", default="status",
         choices=["status", "battery", "eq", "eq-bands", "sidetone", "mic-nr",
@@ -331,11 +331,11 @@ def build_parser():
     speakers = sub.add_parser(
         "nommo", help="Nommo Chroma",
         description="Run an action without a value to read the setting.",
-        epilog="examples: razerctl nommo eq game | "
-               "razerctl nommo brightness 60 | "
-               "razerctl nommo light static 00ff88 | "
-               "razerctl nommo light breathing ff0000 0000ff | "
-               "razerctl nommo light wave right")
+        epilog="examples: dendrite nommo eq game | "
+               "dendrite nommo brightness 60 | "
+               "dendrite nommo light static 00ff88 | "
+               "dendrite nommo light breathing ff0000 0000ff | "
+               "dendrite nommo light wave right")
     speakers.add_argument(
         "action", nargs="?", default="status",
         choices=["status", "eq", "brightness", "light"])
@@ -344,10 +344,10 @@ def build_parser():
 
     snd = sub.add_parser(
         "sound", help="software EQ and virtual surround (PipeWire)",
-        epilog="examples: razerctl sound eq 4 3 1 0 0 0 0 1 2 3 | "
-               "razerctl sound eq off | "
-               "razerctl sound surround ~/hrir.wav --default | "
-               "razerctl sound surround off")
+        epilog="examples: dendrite sound eq 4 3 1 0 0 0 0 1 2 3 | "
+               "dendrite sound eq off | "
+               "dendrite sound surround ~/hrir.wav --default | "
+               "dendrite sound surround off")
     snd.add_argument("action", choices=["sinks", "eq", "surround"])
     snd.add_argument("values", nargs="*")
     snd.add_argument("--sink", help="part of the output's name")

@@ -13,7 +13,7 @@ cross-checked against openrazer PR #2899.
 import random
 import time
 
-from .hidraw import DeviceNotFound, HidDevice, HidError, enumerate_devices
+from ..hidraw import DeviceNotFound, HidDevice, HidError, enumerate_devices
 
 PID_DONGLE = 0x057D
 PID_WIRED = 0x057C

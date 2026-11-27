@@ -11,9 +11,9 @@ except ImportError:
     from PyQt6 import QtCore, QtGui, QtWidgets
     Signal = QtCore.pyqtSignal
 
-from . import blackshark as bs
+from .devices import blackshark as bs
 from . import config, sound
-from . import nommo as nm
+from .devices import nommo as nm
 from .hidraw import DeviceNotFound
 
 Qt = QtCore.Qt
@@ -679,7 +679,7 @@ class SoundTab(QtWidgets.QWidget):
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, keep_in_tray=False):
         super().__init__()
-        self.setWindowTitle("razerctl")
+        self.setWindowTitle("dendrite")
         self.keep_in_tray = keep_in_tray
         self.worker = Worker(self)
         self._warned_low = False
@@ -705,13 +705,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QtWidgets.QSystemTrayIcon(icon, self)
             menu = QtWidgets.QMenu(self)
-            menu.addAction("Open razerctl").triggered.connect(
+            menu.addAction("Open dendrite").triggered.connect(
                 lambda *_: self._reveal())
             menu.addAction("Quit").triggered.connect(
                 lambda *_: QtWidgets.QApplication.quit())
             self.tray.setContextMenu(menu)
             self.tray.activated.connect(self._tray_activated)
-            self.tray.setToolTip("razerctl")
+            self.tray.setToolTip("dendrite")
             self.tray.show()
         self.headset.battery_changed.connect(self._battery_changed)
 
@@ -740,7 +740,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.tray is None:
             return
         if level is None:
-            self.tray.setToolTip("razerctl - headset off")
+            self.tray.setToolTip("dendrite - headset off")
             return
         self.tray.setToolTip("BlackShark V3 X: %d%%%s" % (
             level, " (charging)" if charging else ""))
@@ -764,8 +764,8 @@ def run(tray=False):
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         sys.argv[:1])
-    app.setApplicationName("razerctl")
-    app.setDesktopFileName("razerctl")
+    app.setApplicationName("dendrite")
+    app.setDesktopFileName("dendrite")
     window = MainWindow(keep_in_tray=tray)
     app.aboutToQuit.connect(window.worker.shutdown)
     if tray and window.tray is not None:

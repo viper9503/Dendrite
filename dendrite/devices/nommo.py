@@ -11,7 +11,7 @@ preset command (class 0x08, id 0x02) was read from Synapse 4's logs.
 
 import time
 
-from .hidraw import DeviceNotFound, HidDevice, HidError, enumerate_devices
+from ..hidraw import DeviceNotFound, HidDevice, HidError, enumerate_devices
 
 PID = 0x0517
 REPORT_LEN = 90

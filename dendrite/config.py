@@ -5,7 +5,7 @@ import os
 
 PATH = os.path.join(
     os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
-    "razerctl", "config.json")
+    "dendrite", "config.json")
 
 
 def load():
