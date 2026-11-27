@@ -293,16 +293,6 @@ def cmd_selftest(args):
     return 1 if failures else 0
 
 
-def cmd_gui(args):
-    try:
-        from .gui import run
-    except ImportError as exc:
-        print("The GUI needs Qt for Python: sudo pacman -S pyside6\n(%s)"
-              % exc, file=sys.stderr)
-        return 1
-    return run(tray=args.tray)
-
-
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="dendrite",
@@ -365,10 +355,6 @@ def build_parser():
     sub.add_parser("selftest", help="check packet encoding").set_defaults(
         func=cmd_selftest)
 
-    gui = sub.add_parser("gui", help="open the control panel")
-    gui.add_argument("--tray", action="store_true",
-                     help="start hidden in the system tray")
-    gui.set_defaults(func=cmd_gui)
     return parser
 
 

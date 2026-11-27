@@ -7,11 +7,6 @@ dest="${XDG_DATA_HOME:-$HOME/.local/share}/dendrite"
 bin="$HOME/.local/bin"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 
-if ! python3 -c 'import PySide6' 2>/dev/null && ! python3 -c 'import PyQt6' 2>/dev/null; then
-    echo "==> Installing Qt for Python (needed for the control panel)"
-    sudo pacman -S --needed pyside6
-fi
-
 echo "==> Installing the udev rule (needs sudo)"
 sudo install -Dm644 "$here/data/70-dendrite.rules" /etc/udev/rules.d/70-dendrite.rules
 sudo udevadm control --reload
