@@ -1,0 +1,116 @@
+// Entry point: builds the rail and the pages, then keeps them in step with
+// the server.
+
+import { applyChanges, loadPanel, watchState } from "./api.js";
+import { h, svg } from "./dom.js";
+import { icons } from "./icons.js";
+import { Section } from "./section.js";
+import { headsetPage } from "./views/headset.js";
+import { soundPage } from "./views/sound.js";
+import { speakersPage } from "./views/speakers.js";
+
+// Section name -> page factory. A page is
+//   { title, icon, element, update(view), status(view) -> { text, tone } }
+const PAGE_FACTORIES = {
+  headset: headsetPage,
+  speakers: speakersPage,
+  sound: soundPage,
+};
+
+const TOAST_MS = 6000;
+
+function toast(message, tone = "bad") {
+  const note = h("div.toast", { "data-tone": tone }, message);
+  document.getElementById("toasts").append(note);
+  setTimeout(() => note.remove(), TOAST_MS);
+}
+
+function setUpThemeToggle() {
+  const button = document.getElementById("theme-toggle");
+  const paint = (theme) =>
+    button.replaceChildren(svg(theme === "dark" ? icons.sun : icons.moon));
+  paint(window.dendriteTheme.current);
+  button.addEventListener("click", () => paint(window.dendriteTheme.toggle()));
+}
+
+async function start() {
+  document.getElementById("brand").prepend(svg(icons.logo));
+  setUpThemeToggle();
+
+  const main = document.getElementById("main");
+  let panel;
+  try {
+    panel = await loadPanel();
+  } catch {
+    main.append(h("div.banner", {}, "Could not reach Dendrite. Start it with “dendrite gui”."));
+    return;
+  }
+  document.getElementById("version").textContent = `v${panel.version}`;
+
+  const offline = h(
+    "div.banner",
+    { hidden: true },
+    "Dendrite has stopped, so changes will not reach your devices. Run “dendrite gui” again.",
+  );
+  main.append(offline);
+
+  // -- pages -----------------------------------------------------------------
+  const nav = document.getElementById("nav");
+  nav.append(h("div.nav-label", {}, "Control"));
+  const pages = new Map();
+  for (const [name, capabilities] of Object.entries(panel.capabilities)) {
+    const factory = PAGE_FACTORIES[name];
+    if (!factory) continue;
+
+    const dot = h("span.dot");
+    const statusText = h("span");
+    const section = new Section(name, {
+      send: applyChanges,
+      onError: toast,
+      onChange: (view) => {
+        page.update(view);
+        const { text, tone } = page.status(view);
+        statusText.textContent = text;
+        dot.dataset.tone = tone ?? "";
+      },
+    });
+    const page = factory({ capabilities, section, toast });
+    const link = h(
+      "a.nav-item",
+      { href: `#${name}` },
+      h("span.nav-icon", {}, svg(icons[page.icon])),
+      h("span", {}, h("div.nav-title", {}, page.title), h("div.nav-status", {}, dot, statusText)),
+    );
+    page.element.hidden = true;
+    nav.append(link);
+    main.append(page.element);
+    pages.set(name, { page, link, section });
+    section.receive(panel.state[name]);
+  }
+
+  // -- routing: the URL fragment names the page ---------------------------------
+  const firstPresent = () =>
+    [...pages.keys()].find((name) => pages.get(name).section.view.present !== false);
+  const show = () => {
+    const wanted = location.hash.slice(1);
+    const active = pages.has(wanted) ? wanted : (firstPresent() ?? pages.keys().next().value);
+    for (const [name, { page, link }] of pages) {
+      page.element.hidden = name !== active;
+      if (name === active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    document.title = `${pages.get(active).page.title} · Dendrite`;
+  };
+  addEventListener("hashchange", show);
+  show();
+
+  // -- live updates -----------------------------------------------------------
+  watchState(
+    (state) => {
+      for (const [name, { section }] of pages) section.receive(state[name]);
+    },
+    (connected) => (offline.hidden = connected),
+  );
+}
+
+start();

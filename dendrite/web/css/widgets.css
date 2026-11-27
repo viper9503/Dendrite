@@ -328,3 +328,110 @@
     --angle: 360deg;
   }
 }
+
+/* -- Status tiles ----------------------------------------------------------- */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.tile {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.tile-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tile-label svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tile-value {
+  font-size: var(--text-xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.tile-value small {
+  margin-left: 2px;
+  color: var(--text-3);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.tile-note {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.gauge {
+  --level: 0%;
+  --tone: var(--good);
+  height: 6px;
+  margin: var(--space-1) 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.gauge::after {
+  content: "";
+  display: block;
+  width: var(--level);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tone);
+  transition: width 0.4s var(--ease);
+}
+
+.gauge[data-tone="warn"] {
+  --tone: var(--warn);
+}
+
+.gauge[data-tone="bad"] {
+  --tone: var(--bad);
+}
+
+/* -- Page-specific layout ---------------------------------------------------- */
+
+/* Lighting card: preview beside its controls, stacked when narrow. */
+.lighting {
+  display: grid;
+  grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr);
+  gap: var(--space-5);
+}
+
+@media (max-width: 1100px) {
+  .lighting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
