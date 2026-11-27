@@ -54,6 +54,46 @@ class Quoting(unittest.TestCase):
                 sound.eq_config("sink", gains, bass)
 
 
+class Surround(unittest.TestCase):
+    MODEL = "/usr/share/libmysofa/default.sofa"
+
+    def test_built_in_mode_places_eight_speakers_with_the_head_model(self):
+        with mock.patch.object(sound, "head_model", return_value=self.MODEL):
+            conf = sound.surround_config("phones")
+        self.assertEqual(conf.count("type = sofa label = spatializer"), 8)
+        self.assertEqual(conf.count(f'filename = "{self.MODEL}"'), 8)
+        # Left of the listener is a positive angle: front left 30, side right 270.
+        self.assertIn('name = spFL config = { filename = "%s" } '
+                      'control = { "Azimuth" = 30.0' % self.MODEL, conf)
+        self.assertIn('name = spSR config = { filename = "%s" } '
+                      'control = { "Azimuth" = 270.0' % self.MODEL, conf)
+        self.assertIn("audio.position = [ FL FR FC LFE RL RR SL SR ]", conf)
+        self.assertIn('target.object = "phones"', conf)
+
+    def test_every_speaker_reaches_both_ears_with_headroom(self):
+        with mock.patch.object(sound, "head_model", return_value=self.MODEL):
+            conf = sound.surround_config("phones")
+        for side in "LR":
+            self.assertEqual(conf.count(f'input = "mix{side}:In '), 8)
+            self.assertIn(f'name = mix{side} control = {{ "Gain 1" = 0.50', conf)
+
+    def test_without_a_head_model_it_says_so(self):
+        with mock.patch.object(sound, "head_model", return_value=None):
+            with self.assertRaisesRegex(sound.SoundError, "no head model"):
+                sound.surround_config("phones")
+
+    def test_a_file_of_your_own_uses_the_convolver(self):
+        conf = sound.surround_config("phones", __file__)
+        self.assertEqual(conf.count("label = convolver"), 16)
+        self.assertNotIn("type = sofa", conf)
+
+    def test_finds_the_head_model_where_libmysofa_puts_it(self):
+        with mock.patch("os.path.isfile", side_effect=lambda p: p == sound.HEAD_MODEL_PATHS[1]):
+            self.assertEqual(sound.head_model(), sound.HEAD_MODEL_PATHS[1])
+        with mock.patch("os.path.isfile", return_value=False):
+            self.assertIsNone(sound.head_model())
+
+
 class Isolated(unittest.TestCase):
     """Base for tests that write configs: everything lands in a temp folder."""
 

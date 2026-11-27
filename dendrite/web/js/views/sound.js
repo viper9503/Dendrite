@@ -61,29 +61,35 @@ export function soundPage({ capabilities, section }) {
     label: "Surround output",
     onChange: (sink) => section.set({ surround_sink: sink }, { immediate: true }),
   });
+  // Surround needs a head model: how sound from each direction reaches the
+  // two ears. Most systems have one built in; a file of your own replaces it.
+  const builtIn = capabilities.surround.head_model;
+  const ownFile = `the path to a ${capabilities.surround.hrir_channels}-channel HeSuVi .wav file`;
   const hrir = h("input.input.mono", {
     type: "text",
     spellcheck: false,
-    placeholder: "/home/you/hrir/dolby-atmos.wav",
-    "aria-label": "Impulse response file",
+    placeholder: builtIn ? "Built-in head model" : "/home/you/hrir/atmos.wav",
+    "aria-label": "Head model file",
     onchange: () => section.set({ surround_hrir: hrir.value.trim() }, { immediate: true }),
   });
   const surroundCard = card(
     {
-      title: "Virtual surround",
-      note: `Adds a 7.1 output called “${capabilities.surround.label}” that is mixed down for headphones.`,
+      title: "Virtual 7.1 surround",
+      note: `Adds a 7.1 output called “${capabilities.surround.label}”. Games and players that send surround sound to it are mixed down for headphones.`,
       action: surroundSwitch,
     },
     rows(
+      row({ label: "Plays through", help: "Your headphones." }, surroundOutput),
       row(
         {
-          label: "Impulse response file",
-          help: `Path to a ${capabilities.surround.hrir_channels}-channel HeSuVi .wav file. It decides how the virtual room sounds; the HeSuVi project publishes many.`,
+          label: builtIn ? "Your own head model (optional)" : "Head model",
+          help: builtIn
+            ? `Leave this empty to use the built-in one. To change how the virtual room sounds, enter ${ownFile}; the HeSuVi project publishes many.`
+            : `This system has no built-in head model. Enter ${ownFile}; the HeSuVi project publishes many.`,
           stacked: true,
         },
         hrir,
       ),
-      row({ label: "Plays through", help: "Your headphones." }, surroundOutput),
     ),
   );
 

@@ -34,8 +34,25 @@ EQ_DB_MAX = 12
 BASS_BOOST_MAX = 12
 BASS_SHELF_HZ = 110.0
 
-# Number of channels in a HeSuVi impulse response file, and where each
-# speaker's left-ear and right-ear responses sit in it.
+# Virtual surround places eight speakers around the listener. It needs a
+# head model: measurements of how sound from each direction reaches the two
+# ears. PipeWire's own dependency libmysofa installs a free one (MIT's KEMAR
+# dummy head), which is what the built-in mode uses.
+HEAD_MODEL_PATHS = ("/usr/share/libmysofa/default.sofa",
+                    "/usr/local/share/libmysofa/default.sofa")
+# Where each 7.1 speaker stands: (channel, degrees to the left of straight
+# ahead, degrees above ear level).
+_SPEAKERS = (("FL", 30, 0), ("FR", 330, 0), ("FC", 0, 0), ("LFE", 0, -60),
+             ("RL", 150, 0), ("RR", 210, 0), ("SL", 90, 0), ("SR", 270, 0))
+SPEAKER_DISTANCE_M = 3.0
+# The head model makes the nearer ear about 5 dB louder than the source.
+# Halving every channel brings a single speaker back to roughly its
+# original level and leaves room for several playing at once.
+HEAD_MODEL_GAIN = 0.5
+
+# The alternative is a HeSuVi impulse response file of the user's choosing:
+# 14 channels, holding each speaker's left-ear and right-ear response at
+# these positions.
 HESUVI_CHANNELS = 14
 _HESUVI = (("FL", 0, 1), ("FR", 8, 7), ("FC", 6, 13), ("LFE", 6, 13),
            ("RL", 4, 5), ("RR", 12, 11), ("SL", 2, 3), ("SR", 10, 9))
@@ -305,9 +322,33 @@ def disable_eq() -> None:
 
 
 # -- virtual surround ------------------------------------------------------------
-def surround_config(sink: str, hrir_path: str) -> str:
-    if not os.path.isfile(hrir_path):
-        raise SoundError(f"HRIR file not found: {hrir_path}")
+def head_model() -> str | None:
+    """The head model installed with PipeWire, if this system has one."""
+    return next((path for path in HEAD_MODEL_PATHS if os.path.isfile(path)), None)
+
+
+def _spatializer_graph(model: str) -> tuple[list[str], list[str], list[str]]:
+    """Filter nodes, links and inputs that place each channel with a head model."""
+    nodes, links, inputs = [], [], []
+    for slot, (channel, azimuth, elevation) in enumerate(_SPEAKERS, 1):
+        nodes.append(
+            '{ type = sofa label = spatializer name = sp%s '
+            'config = { filename = %s } control = { "Azimuth" = %.1f '
+            '"Elevation" = %.1f "Radius" = %.1f } }'
+            % (channel, _quote(model), azimuth, elevation, SPEAKER_DISTANCE_M))
+        inputs.append('"sp%s:In"' % channel)
+        for side in "LR":
+            links.append('{ output = "sp%s:Out %s" input = "mix%s:In %d" }'
+                         % (channel, side, side, slot))
+    gains = " ".join('"Gain %d" = %.2f' % (slot, HEAD_MODEL_GAIN)
+                     for slot in range(1, len(_SPEAKERS) + 1))
+    nodes += ["{ type = builtin label = mixer name = mix%s control = { %s } }"
+              % (side, gains) for side in "LR"]
+    return nodes, links, inputs
+
+
+def _convolver_graph(hrir_path: str) -> tuple[list[str], list[str], list[str]]:
+    """The same, from a HeSuVi impulse response file."""
     nodes, links, inputs = [], [], []
     for slot, (channel, left, right) in enumerate(_HESUVI, 1):
         nodes.append("{ type = builtin label = copy name = copy%s }" % channel)
@@ -321,8 +362,27 @@ def surround_config(sink: str, hrir_path: str) -> str:
                          % (channel, channel, side))
             links.append('{ output = "conv%s_%s:Out" input = "mix%s:In %d" }'
                          % (channel, side, side, slot))
-    nodes.append("{ type = builtin label = mixer name = mixL }")
-    nodes.append("{ type = builtin label = mixer name = mixR }")
+    nodes += ["{ type = builtin label = mixer name = mix%s }" % side
+              for side in "LR"]
+    return nodes, links, inputs
+
+
+def surround_config(sink: str, hrir_path: str | None = None) -> str:
+    """Config for a 7.1 output mixed down for headphones.
+
+    Without hrir_path the system's head model is used.
+    """
+    if hrir_path:
+        if not os.path.isfile(hrir_path):
+            raise SoundError(f"HRIR file not found: {hrir_path}")
+        nodes, links, inputs = _convolver_graph(hrir_path)
+    else:
+        model = head_model()
+        if model is None:
+            raise SoundError(
+                "no head model found on this system (libmysofa's "
+                "default.sofa); choose an impulse response file instead")
+        nodes, links, inputs = _spatializer_graph(model)
     return _HEADER + """context.modules = [
   { name = libpipewire-module-filter-chain
     args = {
@@ -359,8 +419,10 @@ def surround_config(sink: str, hrir_path: str) -> str:
        SURROUND_SINK, _quote(sink))
 
 
-def enable_surround(sink: str, hrir_path: str) -> None:
-    _install(SURROUND_CONF, surround_config(sink, os.path.abspath(hrir_path)))
+def enable_surround(sink: str, hrir_path: str | None = None) -> None:
+    """Turn virtual surround on, with the built-in head model or a file."""
+    path = os.path.abspath(hrir_path) if hrir_path else None
+    _install(SURROUND_CONF, surround_config(sink, path))
 
 
 def disable_surround() -> None:

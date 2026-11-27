@@ -61,9 +61,22 @@ class Sound(unittest.TestCase):
         self.assertIn("31:+4", out)
         self.assertIn("bass:+3", out)
 
-    def test_off(self):
+    def test_on_and_off(self):
+        run("sound", "surround", "on")
         run("sound", "surround", "off")
-        self.assertEqual(self.fake.applied, [{"surround_enabled": False}])
+        run("sound", "eq", "on")
+        self.assertEqual(self.fake.applied, [{"surround_enabled": True},
+                                             {"surround_enabled": False},
+                                             {"eq_enabled": True}])
+
+    def test_surround_reports_which_head_model_it_uses(self):
+        _code, out, _err = run("sound", "surround", "builtin")
+        self.assertEqual(self.fake.applied, [{"surround_hrir": "", "surround_enabled": True}])
+        self.assertIn("built-in head model", out)
+        _code, out, _err = run("sound", "surround", "/music/room.wav")
+        self.assertEqual(self.fake.applied[-1],
+                         {"surround_hrir": "/music/room.wav", "surround_enabled": True})
+        self.assertIn("/music/room.wav", out)
 
     def test_wrong_number_of_gains(self):
         code, _out, err = run("sound", "eq", "1", "2")
@@ -82,7 +95,8 @@ class Parser(unittest.TestCase):
                      "speakers", "speakers eq music", "speakers bass 70",
                      "speakers brightness 60",
                      "speakers light breathing ff0000 0000ff", "speakers light wave right",
-                     "sound sinks", "sound eq off", "sound surround x.wav --sink nommo",
+                     "sound sinks", "sound eq off", "sound surround on",
+                     "sound surround builtin", "sound surround x.wav --sink nommo",
                      "raw headset 18 80 00 01"):
             with self.subTest(line):
                 self.assertTrue(callable(parser.parse_args(line.split()).func))

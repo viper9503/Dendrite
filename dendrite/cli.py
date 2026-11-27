@@ -238,12 +238,15 @@ def cmd_sound(args) -> None:
         return
 
     changes = {}
-    if values and values[0].lower() == "off":
-        changes[f"{action}_enabled"] = False
+    first = values[0].lower() if values else None
+    if first in ("on", "off"):
+        changes[f"{action}_enabled"] = first == "on"
+    elif first == "builtin" and action == "surround":
+        changes = {"surround_hrir": "", "surround_enabled": True}
     elif values and action == "eq":
         if len(values) != len(sound.EQ_BAND_HZ):
             raise ValueError(
-                f"give {len(sound.EQ_BAND_HZ)} band gains in dB (or 'off')")
+                f"give {len(sound.EQ_BAND_HZ)} band gains in dB, or 'on' / 'off'")
         changes = {"eq_gains": [float(v) for v in values],
                    "eq_bass": args.bass, "eq_enabled": True}
     elif values:
@@ -269,7 +272,7 @@ def cmd_sound(args) -> None:
               + f"  bass:+{state['eq_bass']:g}")
     else:
         print(f"on, playing through {output}")
-        print(state["surround_hrir"])
+        print(state["surround_hrir"] or "built-in head model")
 
 
 # -- diagnostics -------------------------------------------------------------
@@ -364,8 +367,9 @@ def build_parser() -> argparse.ArgumentParser:
                     "Turning a filter on routes all sound through it.",
         epilog="examples: dendrite sound eq 4 3 1 0 0 0 0 1 2 3 --bass 3 | "
                "dendrite sound eq off | "
-               "dendrite sound surround ~/hrir.wav | "
-               "dendrite sound surround off")
+               "dendrite sound surround on | "
+               "dendrite sound surround ~/hrir.wav (your own head model) | "
+               "dendrite sound surround builtin (back to the built-in one)")
     snd.add_argument("action", choices=["sinks", "eq", "surround"])
     snd.add_argument("values", nargs="*")
     snd.add_argument("--sink", help="part of the name of the output to play "

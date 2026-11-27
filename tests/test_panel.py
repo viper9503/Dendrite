@@ -270,13 +270,30 @@ class SoundSettings(unittest.TestCase):
         self.controller.apply({"eq_bass": 2})
         self.assertEqual(self.config.load()["sound"]["eq_bass"], 2.0)
 
-    def test_surround_needs_a_usable_file(self):
-        with self.assertRaisesRegex(ValueError, "choose an impulse response"):
+    def test_surround_is_a_plain_switch_with_the_built_in_head_model(self):
+        with mock.patch.object(sound, "head_model", return_value="/somewhere/default.sofa"):
             self.controller.apply({"surround_enabled": True})
+        self.assertIn(("enable_surround", "phones_sink", None), self.calls)
+        self.assertEqual(self.default, sound.SURROUND_SINK)
+
+    def test_surround_without_any_head_model_asks_for_a_file(self):
+        with mock.patch.object(sound, "head_model", return_value=None):
+            with self.assertRaisesRegex(ValueError, "no built-in head model"):
+                self.controller.apply({"surround_enabled": True})
+        self.assertEqual(self.calls, [])
+
+    def test_a_file_of_your_own_must_exist(self):
         with self.assertRaisesRegex(ValueError, "no such file"):
             self.controller.apply({"surround_enabled": True,
                                    "surround_hrir": f"{self.folder}/missing.wav"})
         self.assertEqual(self.calls, [])
+
+    def test_a_file_of_your_own_replaces_the_built_in_model(self):
+        own = f"{self.folder}/room.wav"
+        with open(own, "wb") as fh:
+            fh.write(b"not a wav the wave module reads")
+        self.controller.apply({"surround_enabled": True, "surround_hrir": own})
+        self.assertIn(("enable_surround", "phones_sink", own), self.calls)
 
     def test_a_filter_that_never_appears_is_taken_out_again(self):
         def never(name):

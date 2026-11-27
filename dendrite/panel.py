@@ -291,6 +291,7 @@ class SoundController:
                 "bass_max": sound.BASS_BOOST_MAX,
             },
             "surround": {"label": sound.SURROUND_LABEL,
+                         "head_model": sound.head_model() is not None,
                          "hrir_channels": sound.HESUVI_CHANNELS},
         }
 
@@ -341,13 +342,15 @@ class SoundController:
                     wanted["eq_sink"], wanted["eq_gains"], wanted["eq_bass"]),
                 disable=sound.disable_eq)
         if touched("surround_"):
+            # An empty path means the head model that comes with PipeWire.
+            hrir = wanted["surround_hrir"] or None
             if wanted["surround_enabled"]:
-                check_hrir(wanted["surround_hrir"])
+                check_head_model(hrir)
             self._switch(
                 wanted["surround_enabled"], before["surround_enabled"],
                 sound.SURROUND_SINK, wanted["surround_sink"],
                 enable=lambda: sound.enable_surround(
-                    wanted["surround_sink"], wanted["surround_hrir"]),
+                    wanted["surround_sink"], hrir),
                 disable=sound.disable_surround)
 
         # Saved last, so a change PipeWire refused is not remembered. Only
@@ -386,10 +389,17 @@ class SoundController:
                 sound.set_default_sink(hardware_sink)
 
 
-def check_hrir(path: str) -> None:
-    """Refuse files that cannot be a HeSuVi impulse response."""
+def check_head_model(path: str | None) -> None:
+    """Make sure surround has something to work with before switching it on.
+
+    Without a path that is the system's head model; with one, the file must
+    at least look like a HeSuVi impulse response.
+    """
     if not path:
-        raise ValueError("choose an impulse response file first")
+        if sound.head_model() is None:
+            raise ValueError("this system has no built-in head model; "
+                             "choose an impulse response file")
+        return
     if not os.path.isfile(path):
         raise ValueError(f"no such file: {path}")
     try:
