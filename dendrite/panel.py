@@ -1,0 +1,389 @@
+"""The panel's controllers: one per section of the UI (see hub.Controller).
+
+Each controller turns a protocol module into three things the web UI
+needs: a description of what can be set, a snapshot of the current state,
+and a way to apply a JSON object of changes safely.
+"""
+
+from __future__ import annotations
+
+import os
+import wave
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from . import config, sound
+from .devices import blackshark as bs
+from .devices import nommo as nm
+from .hidraw import DeviceNotFound, HidError
+from .hub import Controller, Hub, State
+
+
+# -- validating values that arrive as JSON ---------------------------------------
+def boolean(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError("expected true or false")
+    return value
+
+
+def integer(low: int, high: int) -> Callable[[Any], int]:
+    def parse(value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not low <= value <= high:
+            raise ValueError(f"expected a whole number from {low} to {high}")
+        return value
+    return parse
+
+
+def number(low: float, high: float) -> Callable[[Any], float]:
+    def parse(value: Any) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not low <= value <= high:
+            raise ValueError(f"expected a number from {low} to {high}")
+        return float(value)
+    return parse
+
+
+def choice(allowed) -> Callable[[Any], Any]:
+    allowed = tuple(allowed)
+
+    def parse(value: Any) -> Any:
+        # bool is an int in Python; do not let true pass for 1.
+        if isinstance(value, bool) or value not in allowed:
+            raise ValueError(
+                f"expected one of: {', '.join(map(str, allowed))}")
+        return value
+    return parse
+
+
+def sequence(length: int, item: Callable[[Any], Any]) -> Callable[[Any], list]:
+    def parse(value: Any) -> list:
+        if not isinstance(value, list) or len(value) != length:
+            raise ValueError(f"expected a list of {length} values")
+        return [item(entry) for entry in value]
+    return parse
+
+
+def up_to(most: int, item: Callable[[Any], Any]) -> Callable[[Any], list]:
+    def parse(value: Any) -> list:
+        if not isinstance(value, list) or len(value) > most:
+            raise ValueError(f"expected a list of at most {most} values")
+        return [item(entry) for entry in value]
+    return parse
+
+
+def text(value: Any) -> str:
+    if not isinstance(value, str) or len(value) > 4096:
+        raise ValueError("expected text")
+    return value.strip()
+
+
+def hex_color(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ValueError("expected a color like #ff8800")
+    return nm.format_color(nm.parse_color(value))
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One thing the panel may change: how to check it and how to write it."""
+
+    key: str
+    parse: Callable[[Any], Any]
+    write: Callable[[Any, Any], None] | None = None
+
+
+def parse_changes(settings: tuple[Setting, ...], changes: State) -> State:
+    """Validate a change object, returning it in the order settings apply."""
+    known = {setting.key for setting in settings}
+    unknown = sorted(set(changes) - known)
+    if unknown:
+        raise ValueError(f"unknown setting: {', '.join(unknown)}")
+    parsed = {}
+    for setting in settings:
+        if setting.key in changes:
+            try:
+                parsed[setting.key] = setting.parse(changes[setting.key])
+            except ValueError as exc:
+                raise ValueError(f"{setting.key}: {exc}") from None
+    return parsed
+
+
+def options(names) -> list[dict]:
+    return [{"value": name, "label": name.capitalize()} for name in names]
+
+
+# -- headset ---------------------------------------------------------------------
+class HeadsetController:
+    """Razer BlackShark V3 X HyperSpeed."""
+
+    # Order matters: the preset is chosen before its bands are written, and
+    # the power-saving time is set before power saving is switched on.
+    SETTINGS = (
+        Setting("eq_preset", choice(bs.EQ_PRESETS),
+                lambda dev, v: dev.set_eq_preset(v)),
+        Setting("eq_bands",
+                sequence(len(bs.EQ_BAND_HZ),
+                         integer(-bs.EQ_DB_MAX, bs.EQ_DB_MAX)),
+                lambda dev, v: dev.set_eq_bands(v)),
+        Setting("sidetone", integer(0, bs.SIDETONE_MAX),
+                lambda dev, v: dev.set_sidetone(v)),
+        Setting("mic_noise_cancellation", boolean,
+                lambda dev, v: dev.set_mic_noise_cancellation(v)),
+        Setting("mic_mute_prompt", boolean,
+                lambda dev, v: dev.set_mic_mute_prompt(v)),
+        Setting("dnd", boolean, lambda dev, v: dev.set_dnd(v)),
+        Setting("auto_off_minutes", choice(bs.AUTO_OFF_MINUTES),
+                lambda dev, v: dev.set_auto_off_seconds(v * 60)),
+        Setting("auto_off_enabled", boolean,
+                lambda dev, v: dev.set_auto_off_enabled(v)),
+    )
+
+    def describe(self) -> State:
+        return {
+            "title": "BlackShark V3 X",
+            "model": "Razer BlackShark V3 X HyperSpeed",
+            "eq": {
+                "presets": options(bs.EQ_PRESETS),
+                "factory": {name: list(curve)
+                            for name, curve in bs.EQ_FACTORY_CURVES.items()},
+                "frequencies": list(bs.EQ_BAND_HZ),
+                "min": -bs.EQ_DB_MAX,
+                "max": bs.EQ_DB_MAX,
+                "step": 1,
+            },
+            "sidetone_max": bs.SIDETONE_MAX,
+            "auto_off_minutes": list(bs.AUTO_OFF_MINUTES),
+        }
+
+    def read(self) -> State:
+        try:
+            with bs.BlackShark.open() as headset:
+                state = headset.snapshot()
+                wired = headset.wired
+        except DeviceNotFound:
+            return {"present": False}
+        except HidError as exc:
+            return {"present": True, "online": False, "problem": str(exc)}
+        seconds = state.pop("auto_off_seconds", None)
+        state["auto_off_minutes"] = round(seconds / 60) if seconds else None
+        return {"present": True,
+                "connection": "usb" if wired else "wireless", **state}
+
+    def apply(self, changes: State) -> None:
+        parsed = parse_changes(self.SETTINGS, changes)
+        with bs.BlackShark.open() as headset:
+            for setting in self.SETTINGS:
+                if setting.key in parsed:
+                    setting.write(headset, parsed[setting.key])
+
+
+# -- speakers --------------------------------------------------------------------
+class SpeakersController:
+    """Razer Nommo Chroma."""
+
+    MAX_COLORS = max(high for _low, high in nm.EFFECT_COLORS.values())
+    # Used when an effect needs a color and none has been chosen yet.
+    DEFAULT_COLOR = "#00ff66"
+
+    SETTINGS = (
+        Setting("eq_preset", choice(nm.EQ_PRESETS),
+                lambda dev, v: dev.set_eq_preset(v)),
+        Setting("brightness", integer(0, 100),
+                lambda dev, v: dev.set_brightness(v)),
+        # The lighting keys describe one effect and are applied together.
+        Setting("effect", choice(nm.EFFECTS)),
+        Setting("colors", up_to(MAX_COLORS, hex_color)),
+        Setting("direction", choice(nm.WAVE_DIRECTIONS)),
+    )
+    LIGHTING_KEYS = ("effect", "colors", "direction")
+
+    def describe(self) -> State:
+        return {
+            "title": "Nommo Chroma",
+            "model": "Razer Nommo Chroma",
+            "eq_presets": options(nm.EQ_PRESETS),
+            "effects": [
+                {"value": name, "label": name.capitalize(),
+                 "min_colors": low, "max_colors": high,
+                 "directional": name == "wave"}
+                for name, (low, high) in nm.EFFECT_COLORS.items()],
+            "directions": options(nm.WAVE_DIRECTIONS),
+        }
+
+    def read(self) -> State:
+        try:
+            with nm.Nommo.open() as speakers:
+                state = speakers.snapshot()
+        except DeviceNotFound:
+            return {"present": False}
+        except HidError as exc:
+            return {"present": True, "online": False, "problem": str(exc)}
+        lighting = state.pop("lighting") or nm.Lighting("off")
+        return {
+            "present": True, "online": True, **state,
+            "effect": lighting.effect,
+            "colors": [nm.format_color(c) for c in lighting.colors],
+            "direction": lighting.direction,
+        }
+
+    def apply(self, changes: State) -> None:
+        parsed = parse_changes(self.SETTINGS, changes)
+        with nm.Nommo.open() as speakers:
+            for setting in self.SETTINGS:
+                if setting.key in parsed and setting.write:
+                    setting.write(speakers, parsed[setting.key])
+            if any(key in parsed for key in self.LIGHTING_KEYS):
+                speakers.set_lighting(
+                    self._merged(speakers.lighting(), parsed))
+
+    def _merged(self, current: nm.Lighting, parsed: State) -> nm.Lighting:
+        """The current effect with the requested changes laid over it."""
+        effect = parsed.get("effect", current.effect)
+        colors = parsed.get(
+            "colors", [nm.format_color(c) for c in current.colors])
+        # Fit the color list to what the effect accepts.
+        low, high = nm.EFFECT_COLORS[effect]
+        colors = colors[:high]
+        colors += [self.DEFAULT_COLOR] * (low - len(colors))
+        return nm.Lighting(
+            effect, tuple(nm.parse_color(c) for c in colors),
+            parsed.get("direction", current.direction))
+
+
+# -- PC-side sound -----------------------------------------------------------------
+class SoundController:
+    """Software equalizer and virtual surround (PipeWire)."""
+
+    SETTINGS = (
+        Setting("eq_sink", text),
+        Setting("eq_gains", sequence(len(sound.EQ_BAND_HZ),
+                                     number(-sound.EQ_DB_MAX, sound.EQ_DB_MAX))),
+        Setting("eq_bass", number(0, sound.BASS_BOOST_MAX)),
+        Setting("eq_enabled", boolean),
+        Setting("surround_sink", text),
+        Setting("surround_hrir", text),
+        Setting("surround_enabled", boolean),
+    )
+    # What is kept in the config file, with the value used until it is set.
+    REMEMBERED = {
+        "eq_sink": None,
+        "eq_gains": [0.0] * len(sound.EQ_BAND_HZ),
+        "eq_bass": 0.0,
+        "surround_sink": None,
+        "surround_hrir": "",
+    }
+    # Until the user picks an output, aim each feature at the device it suits.
+    PREFERRED_OUTPUT = {"eq_sink": "nommo", "surround_sink": "blackshark"}
+
+    def describe(self) -> State:
+        return {
+            "title": "PC sound",
+            "eq": {
+                "label": sound.EQ_LABEL,
+                "frequencies": list(sound.EQ_BAND_HZ),
+                "min": -sound.EQ_DB_MAX,
+                "max": sound.EQ_DB_MAX,
+                "step": 1,
+                "bass_max": sound.BASS_BOOST_MAX,
+            },
+            "surround": {"label": sound.SURROUND_LABEL,
+                         "hrir_channels": sound.HESUVI_CHANNELS},
+        }
+
+    def read(self) -> State:
+        try:
+            sinks = sound.list_sinks()
+        except sound.SoundError as exc:
+            return {"present": False, "problem": str(exc)}
+        saved = config.load().get("sound", {})
+        state = {key: saved.get(key, default)
+                 for key, default in self.REMEMBERED.items()}
+        names = [name for name, _label in sinks]
+        for key, keyword in self.PREFERRED_OUTPUT.items():
+            if state[key] not in names:
+                state[key] = next(
+                    (name for name in names if keyword in name.lower()),
+                    names[0] if names else None)
+        return {
+            "present": True,
+            "sinks": [{"value": name, "label": label} for name, label in sinks],
+            "eq_enabled": sound.eq_enabled(),
+            "surround_enabled": sound.surround_enabled(),
+            **state,
+        }
+
+    def apply(self, changes: State) -> None:
+        parsed = parse_changes(self.SETTINGS, changes)
+        before = self.read()
+        if not before["present"]:
+            raise sound.SoundError(before["problem"])
+        wanted = {**before, **parsed}
+        wanted["surround_hrir"] = os.path.expanduser(wanted["surround_hrir"])
+        if wanted["surround_enabled"]:
+            check_hrir(wanted["surround_hrir"])
+        config.update("sound", {key: wanted[key] for key in self.REMEMBERED})
+
+        def touched(prefix: str) -> bool:
+            return any(key.startswith(prefix) for key in parsed)
+
+        if touched("eq_"):
+            self._switch(
+                wanted["eq_enabled"], before["eq_enabled"],
+                sound.EQ_SINK, wanted["eq_sink"],
+                enable=lambda: sound.enable_eq(
+                    wanted["eq_sink"], wanted["eq_gains"], wanted["eq_bass"]),
+                disable=sound.disable_eq)
+        if touched("surround_"):
+            self._switch(
+                wanted["surround_enabled"], before["surround_enabled"],
+                sound.SURROUND_SINK, wanted["surround_sink"],
+                enable=lambda: sound.enable_surround(
+                    wanted["surround_sink"], wanted["surround_hrir"]),
+                disable=sound.disable_surround)
+
+    @staticmethod
+    def _switch(wanted: bool, was_on: bool, virtual_sink: str,
+                hardware_sink: str | None, enable, disable) -> None:
+        """Turn a virtual output on or off and move the default output along.
+
+        Switching on routes all sound through the new output; switching off
+        hands the default back to the hardware it was feeding.
+        """
+        if wanted:
+            if not hardware_sink:
+                raise ValueError("pick an output device first")
+            enable()
+            if not was_on:
+                sound.set_default_sink(virtual_sink)
+        elif was_on:
+            was_default = sound.default_sink() == virtual_sink
+            disable()
+            if was_default and hardware_sink:
+                sound.set_default_sink(hardware_sink)
+
+
+def check_hrir(path: str) -> None:
+    """Refuse files that cannot be a HeSuVi impulse response."""
+    if not path:
+        raise ValueError("choose an impulse response file first")
+    if not os.path.isfile(path):
+        raise ValueError(f"no such file: {path}")
+    try:
+        with wave.open(path, "rb") as audio:
+            channels = audio.getnchannels()
+    except (wave.Error, EOFError):
+        return  # not a format the wave module reads; let PipeWire judge it
+    if channels != sound.HESUVI_CHANNELS:
+        raise ValueError(
+            f"{os.path.basename(path)} has {channels} channels; a HeSuVi "
+            f"impulse response has {sound.HESUVI_CHANNELS}")
+
+
+def build_hub() -> Hub:
+    controllers: dict[str, Controller] = {
+        "headset": HeadsetController(),
+        "speakers": SpeakersController(),
+        "sound": SoundController(),
+    }
+    return Hub(controllers)
