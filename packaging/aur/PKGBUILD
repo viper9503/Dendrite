@@ -1,0 +1,44 @@
+# Maintainer: Manay Lodha (viper9503 on GitHub)
+
+pkgname=dendrite-razer-git
+pkgver=0.4.0.r0.g0000000
+pkgrel=1
+pkgdesc="Control panel for Razer audio gear: BlackShark V3 X HyperSpeed headset and Nommo Chroma speakers"
+arch=('any')
+url="https://github.com/viper9503/Dendrite"
+license=('GPL-2.0-or-later')
+depends=('python')
+makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+optdepends=('python-pyqt6: tray icon with the headset battery and low-battery alerts'
+            'python-pyqt6-webengine: a window of its own instead of a browser window'
+            'chromium: app-style window when Qt WebEngine is not installed'
+            'pipewire-pulse: software equalizer and virtual surround'
+            'libmysofa: head model for virtual surround')
+provides=('dendrite-razer')
+# The Matrix homeserver packaged as "dendrite" installs /usr/bin/dendrite too.
+conflicts=('dendrite-razer' 'dendrite')
+source=("$pkgname::git+https://github.com/viper9503/Dendrite.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$pkgname"
+  printf '%s.r%s.g%s' \
+    "$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' dendrite/__init__.py)" \
+    "$(git rev-list --count HEAD)" \
+    "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  cd "$pkgname"
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd "$pkgname"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  # Lets the logged-in user talk to the devices without root.
+  install -Dm644 data/70-dendrite.rules "$pkgdir/usr/lib/udev/rules.d/70-dendrite.rules"
+  install -Dm644 data/dendrite.desktop "$pkgdir/usr/share/applications/dendrite.desktop"
+  install -Dm644 dendrite/web/assets/icon.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/dendrite.svg"
+}

@@ -1,0 +1,25 @@
+pkgbase = dendrite-razer-git
+	pkgdesc = Control panel for Razer audio gear: BlackShark V3 X HyperSpeed headset and Nommo Chroma speakers
+	pkgver = 0.4.0.r0.g0000000
+	pkgrel = 1
+	url = https://github.com/viper9503/Dendrite
+	arch = any
+	license = GPL-2.0-or-later
+	makedepends = git
+	makedepends = python-build
+	makedepends = python-installer
+	makedepends = python-setuptools
+	makedepends = python-wheel
+	depends = python
+	optdepends = python-pyqt6: tray icon with the headset battery and low-battery alerts
+	optdepends = python-pyqt6-webengine: a window of its own instead of a browser window
+	optdepends = chromium: app-style window when Qt WebEngine is not installed
+	optdepends = pipewire-pulse: software equalizer and virtual surround
+	optdepends = libmysofa: head model for virtual surround
+	provides = dendrite-razer
+	conflicts = dendrite-razer
+	conflicts = dendrite
+	source = dendrite-razer-git::git+https://github.com/viper9503/Dendrite.git
+	sha256sums = SKIP
+
+pkgname = dendrite-razer-git
