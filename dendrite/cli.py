@@ -305,6 +305,24 @@ def cmd_panel(args) -> int:
         app_window=not getattr(args, "tab", False))
 
 
+def cmd_tray(args) -> int:
+    from . import autostart
+    if args.autostart:
+        (autostart.enable if args.autostart == "on" else autostart.disable)()
+        print(f"start at login: {_onoff(autostart.enabled())}")
+        return 0
+    from . import desktop
+    if not desktop.tray_available():
+        print("error: the tray icon needs Qt for Python (PyQt6 or PySide6)",
+              file=sys.stderr)
+        return 1
+    if args.demo:
+        from .demo import build_demo_hub as build
+    else:
+        from .panel import build_hub as build
+    return desktop.run_tray(build(), args.port)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dendrite",
@@ -325,9 +343,22 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "gui":
             panel.add_argument(
                 "--tab", action="store_true",
-                help="open a tab in your default browser instead of an "
-                     "app window")
+                help="open a tab in your default browser instead of a "
+                     "window of its own")
         panel.set_defaults(func=cmd_panel)
+
+    tray = sub.add_parser(
+        "tray", help="sit in the system tray with the headset's battery",
+        description="Shows the headset's battery in the system tray, warns "
+                    "when it runs low, and opens the panel on a click. "
+                    "Needs Qt for Python.")
+    tray.add_argument("--port", type=int, default=server.DEFAULT_PORT,
+                      help="port to listen on (default %(default)s)")
+    tray.add_argument("--demo", action="store_true",
+                      help="use simulated devices instead of real ones")
+    tray.add_argument("--autostart", choices=["on", "off"],
+                      help="start the tray icon at login, or stop doing so")
+    tray.set_defaults(func=cmd_tray)
 
     sub.add_parser("status", help="show both devices").set_defaults(
         func=cmd_status)

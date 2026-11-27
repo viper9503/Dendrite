@@ -20,6 +20,7 @@ sudo udevadm control --reload
 echo "==> Removing Dendrite from $data"
 rm -rf "$data/dendrite"
 rm -f "$HOME/.local/bin/dendrite" \
+      "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/dendrite-tray.desktop" \
       "$data/applications/dendrite.desktop" \
       "$data/icons/hicolor/scalable/apps/dendrite.svg"
 
