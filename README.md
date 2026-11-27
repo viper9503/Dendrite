@@ -70,7 +70,8 @@ checkout:
 python3 -m dendrite gui --demo
 ```
 
-`bash uninstall.sh` removes it again.
+To update later, pull and run the installer again; it only asks for `sudo`
+if the udev rule has changed. `bash uninstall.sh` removes everything.
 
 ## A look around
 
