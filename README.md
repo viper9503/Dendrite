@@ -22,7 +22,9 @@ Dendrite closed.
 ## Install
 
 Dendrite needs Python 3.9 or newer and a web browser. The PC sound page also
-needs PipeWire with `pactl` and `pw-cli`, which most current desktops have.
+needs PipeWire with its command line tools (`pactl`, `pw-cli`, `pw-dump`)
+and its `filter-chain` systemd user service, which most current desktops
+ship.
 
 ```sh
 git clone https://github.com/viper9503/Dendrite.git
@@ -66,7 +68,9 @@ speakers, so it always shows what they are really doing.
 **PC sound.** A 10-band equalizer and bass boost for any output, and virtual
 surround for headphones. Each one appears as an extra output device and
 becomes the default while it is on. Dragging the equalizer changes the sound
-immediately, with no gap in playback.
+immediately, with no gap in playback. Dendrite switches PipeWire's
+`filter-chain` service on for its first filter and off after its last,
+unless the service was already running for something else.
 
 ![The PC sound page](docs/sound.png)
 
@@ -103,9 +107,10 @@ to read the current setting.
 | PC sound | |
 |---|---|
 | `dendrite sound sinks` | list outputs |
-| `dendrite sound eq 4 3 1 0 0 0 0 1 2 3 --bass 3 --default` | 10 bands, -12 to +12 dB |
-| `dendrite sound surround ~/hrir.wav --default` | virtual 7.1 for headphones |
+| `dendrite sound eq 4 3 1 0 0 0 0 1 2 3 --bass 3` | 10 bands, -12 to +12 dB |
+| `dendrite sound surround ~/hrir.wav` | virtual 7.1 for headphones |
 | `dendrite sound eq off` / `surround off` | |
+| `--sink nommo` | play through the output whose name contains this |
 
 `dendrite status` shows both devices, and `dendrite raw` sends a raw command
 for protocol work.
@@ -139,9 +144,12 @@ only part that touches hardware. Device settings travel as HID feature
 reports over `hidraw`; PC sound is a pair of drop-in configs for PipeWire's
 stock `filter-chain.service`.
 
-The server listens on the loopback interface only. It checks the `Host` and
-`Origin` of every request and accepts changes only as JSON, so a web page on
-another site cannot reach your devices through it.
+The server listens on the loopback interface only. It checks the `Host` of
+every request, refuses API requests that come from another site, and
+accepts changes only as JSON, so a web page you visit cannot reach your
+devices through it. There is no login, though: like the devices themselves,
+the panel is open to any program running on your computer and to other
+people logged in to it.
 
 **Why not a hosted website with WebHID?** Chromium only lets a page send HID
 feature reports that the device's report descriptor declares. The headset

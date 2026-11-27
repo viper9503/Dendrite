@@ -12,6 +12,10 @@ bin="$HOME/.local/bin"
 rule=/etc/udev/rules.d/70-dendrite.rules
 
 command -v python3 >/dev/null || { echo "error: python3 is required" >&2; exit 1; }
+# $dest is replaced wholesale below, so it must not be where this checkout lives.
+case "$here/" in
+    "$dest/"*) echo "error: this checkout is inside $dest; move it elsewhere first" >&2; exit 1 ;;
+esac
 
 echo "==> Installing the udev rule (needs sudo)"
 sudo install -Dm644 "$here/data/70-dendrite.rules" "$rule"
