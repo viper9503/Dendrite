@@ -6,7 +6,9 @@ Standard 90-byte Razer report, sent as an unnumbered HID feature report:
   [88] XOR of bytes 2..87  [89] reserved
 
 Lighting commands follow openrazer (extended matrix, class 0x0F). The EQ
-preset command (class 0x08, id 0x02) was read from Synapse 4's logs.
+preset command (class 0x08, id 0x02) was read from Synapse 4's logs. The
+bass level (class 0x08, id 0x07) is the value the bass knob on the right
+speaker changes; Synapse has no control for it.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ CLASS_LIGHTING = 0x0F
 
 EQ_PRESETS = {"default": 0, "game": 1, "music": 2, "movie": 3}
 EQ_PRESET_NAMES = {v: k for k, v in EQ_PRESETS.items()}
+BASS_MAX = 100  # the knob moves it in steps of 2; any whole number is accepted
 
 EFFECT_IDS = {"off": 0, "static": 1, "breathing": 2, "spectrum": 3, "wave": 4}
 EFFECT_NAMES = {v: k for k, v in EFFECT_IDS.items()}
@@ -258,6 +261,17 @@ class Nommo:
         self.exchange(CLASS_SOUND, 0x02, 0x02,
                       bytes([VARSTORE, EQ_PRESETS[name]]))
 
+    def bass(self) -> int:
+        """Bass level, 0 to 100: where the bass knob currently stands."""
+        return self.exchange(
+            CLASS_SOUND, 0x87, 0x02, bytes([VARSTORE]), min_args=2)[1]
+
+    def set_bass(self, level: int) -> None:
+        """Set the bass level. The knob carries on from the new value."""
+        if not 0 <= level <= BASS_MAX:
+            raise ValueError(f"bass must be 0..{BASS_MAX}")
+        self.exchange(CLASS_SOUND, 0x07, 0x02, bytes([VARSTORE, level]))
+
     # -- lighting -----------------------------------------------------------
     def brightness(self) -> int:
         """Brightness in percent."""
@@ -288,6 +302,7 @@ class Nommo:
         return {
             "firmware": attempt(self.firmware),
             "eq_preset": attempt(self.eq_preset),
+            "bass": attempt(self.bass),
             "brightness": attempt(self.brightness),
             "lighting": attempt(self.lighting),
         }

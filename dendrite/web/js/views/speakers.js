@@ -108,6 +108,12 @@ export function speakersPage({ capabilities, section }) {
     options: capabilities.eq_presets,
     onChange: (preset) => section.set({ eq_preset: preset }, { immediate: true }),
   });
+  const bass = slider({
+    label: "Bass",
+    min: 0,
+    max: capabilities.bass_max,
+    onChange: (level) => section.set({ bass: level }),
+  });
   const soundCard = card(
     { title: "Sound", span: 12 },
     rows(
@@ -117,6 +123,13 @@ export function speakersPage({ capabilities, section }) {
           help: "Tuning built into the speakers. For a custom curve, use the equalizer under PC sound.",
         },
         presets,
+      ),
+      row(
+        {
+          label: "Bass",
+          help: "The same level the bass knob on the right speaker turns. Move either one and the other follows.",
+        },
+        bass,
       ),
     ),
   );
@@ -145,6 +158,7 @@ export function speakersPage({ capabilities, section }) {
     directionRow.setHidden(!effect.directional);
     brightness.set(view.brightness);
     presets.set(view.eq_preset);
+    bass.set(view.bass);
 
     preview.set({
       effect: view.effect,

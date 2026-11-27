@@ -42,6 +42,10 @@ class NommoPackets(unittest.TestCase):
         self.assertEqual(report[:10].hex(), "00040000000208020100")
         self.assertEqual(report[88], 0x09)
 
+    def test_set_bass_level(self):
+        report = nm.build_report(0x21, 0x08, 0x07, 0x02, bytes([nm.VARSTORE, 92]))
+        self.assertEqual(report[:10].hex(), "0021000000020807015c")
+
     def test_static_effect(self):
         args = bytes([nm.VARSTORE, 0x05]) + nm.Lighting(
             "static", ((0xFF, 0, 0),)).arguments()

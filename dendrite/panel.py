@@ -189,6 +189,8 @@ class SpeakersController:
     SETTINGS = (
         Setting("eq_preset", choice(nm.EQ_PRESETS),
                 lambda dev, v: dev.set_eq_preset(v)),
+        Setting("bass", integer(0, nm.BASS_MAX),
+                lambda dev, v: dev.set_bass(v)),
         Setting("brightness", integer(0, 100),
                 lambda dev, v: dev.set_brightness(v)),
         # The lighting keys describe one effect and are applied together.
@@ -203,6 +205,7 @@ class SpeakersController:
             "title": "Nommo Chroma",
             "model": "Razer Nommo Chroma",
             "eq_presets": options(nm.EQ_PRESETS),
+            "bass_max": nm.BASS_MAX,
             "effects": [
                 {"value": name, "label": name.capitalize(),
                  "min_colors": low, "max_colors": high,

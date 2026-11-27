@@ -79,7 +79,8 @@ class Parser(unittest.TestCase):
                      "headset", "headset eq game", "headset eq-bands reset",
                      "headset sidetone 8", "headset noise-cancellation on",
                      "headset mute-prompt off", "headset auto-off 30", "headset dnd on",
-                     "speakers", "speakers eq music", "speakers brightness 60",
+                     "speakers", "speakers eq music", "speakers bass 70",
+                     "speakers brightness 60",
                      "speakers light breathing ff0000 0000ff", "speakers light wave right",
                      "sound sinks", "sound eq off", "sound surround x.wav --sink nommo",
                      "raw headset 18 80 00 01"):

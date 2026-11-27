@@ -109,6 +109,7 @@ def print_speakers_status() -> None:
     print("Nommo Chroma")
     _show("Firmware", state["firmware"])
     _show("EQ preset", state["eq_preset"])
+    _show("Bass", state["bass"])
     _show("Lighting", _lighting_text(state["lighting"]))
     if state["brightness"] is not None:
         _show("Brightness", f"{state['brightness']}%")
@@ -195,6 +196,10 @@ def cmd_speakers(args) -> None:
                         f"preset must be one of: {', '.join(nm.EQ_PRESETS)}")
                 speakers.set_eq_preset(name)
             print(speakers.eq_preset())
+        elif action == "bass":
+            if values:
+                speakers.set_bass(int(values[0]))
+            print(speakers.bass())
         elif action == "brightness":
             if values:
                 speakers.set_brightness(int(values[0]))
@@ -342,13 +347,14 @@ def build_parser() -> argparse.ArgumentParser:
         "speakers", help="Nommo Chroma",
         description="Run an action without a value to read the setting.",
         epilog="examples: dendrite speakers eq game | "
+               "dendrite speakers bass 70 | "
                "dendrite speakers brightness 60 | "
                "dendrite speakers light static 00ff88 | "
                "dendrite speakers light breathing ff0000 0000ff | "
                "dendrite speakers light wave right")
     speakers.add_argument(
         "action", nargs="?", default="status",
-        choices=["status", "eq", "brightness", "light"])
+        choices=["status", "eq", "bass", "brightness", "light"])
     speakers.add_argument("values", nargs="*")
     speakers.set_defaults(func=cmd_speakers)
 

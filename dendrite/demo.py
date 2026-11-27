@@ -58,7 +58,8 @@ def build_demo_hub() -> Hub:
     }
     speakers = {
         "present": True, "online": True, "firmware": "1.3",
-        "eq_preset": "music", "brightness": 80, "effect": "breathing",
+        "eq_preset": "music", "bass": 64, "brightness": 80,
+        "effect": "breathing",
         "colors": ["#00e5c8", "#bf5af2"], "direction": "left",
     }
     sound = {

@@ -44,6 +44,12 @@ class ParseChanges(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown setting: nope"):
             parse_changes(HeadsetController.SETTINGS, {"nope": 1})
 
+    def test_speaker_bass(self):
+        self.assertEqual(parse_changes(SpeakersController.SETTINGS, {"bass": 37}), {"bass": 37})
+        for level in (-1, 101, 50.5, "50"):
+            with self.subTest(level), self.assertRaises(ValueError):
+                parse_changes(SpeakersController.SETTINGS, {"bass": level})
+
     def test_speaker_colors(self):
         parsed = parse_changes(SpeakersController.SETTINGS,
                                {"colors": ["#FF8800", "00ff00"]})
