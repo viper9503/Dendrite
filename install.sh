@@ -52,6 +52,8 @@ sed "s|^Exec=dendrite|Exec=$bin/dendrite|" "$here/data/dendrite.desktop" \
 
 echo
 echo "Done. ${replug:-Run}:  dendrite gui"
+echo "For the headset's battery in your system tray (needs Qt for Python):"
+echo "    dendrite tray --autostart on && dendrite tray"
 case ":$PATH:" in
     *":$bin:"*) ;;
     *) echo "Note: $bin is not in your PATH; add it, or run $bin/dendrite" ;;

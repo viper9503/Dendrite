@@ -6,13 +6,13 @@
 
 <p align="center">
   A control panel for Razer audio gear on Linux.<br>
-  What Synapse does on Windows, in one small window, with nothing to install but Python.
+  What Synapse does on Windows, in one small window, with nothing required but Python.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Linux-ff8a4c?style=flat-square" alt="Platform: Linux">
   <img src="https://img.shields.io/badge/python-3.9%2B-ff8a4c?style=flat-square" alt="Python 3.9 or newer">
-  <img src="https://img.shields.io/badge/dependencies-none-ff8a4c?style=flat-square" alt="No dependencies">
+  <img src="https://img.shields.io/badge/required%20dependencies-none-ff8a4c?style=flat-square" alt="No required dependencies">
   <img src="https://img.shields.io/badge/audio-PipeWire-ff8a4c?style=flat-square" alt="Audio: PipeWire">
   <img src="https://img.shields.io/badge/license-GPL--2.0--or--later-ff8a4c?style=flat-square" alt="License: GPL-2.0-or-later">
 </p>
@@ -32,9 +32,12 @@
 - **Virtual 7.1 surround as a switch.** No download, no activation code.
 - **A software equalizer for any output**, with changes you hear while you
   drag.
+- **Battery in your tray.** An icon with the headset's charge, and a
+  warning when it runs low.
 - **Everything scriptable.** Each setting is also a command.
-- **No kernel module, no daemon, no dependencies.** Settings live on the
-  devices, so they keep working with Dendrite closed.
+- **No kernel module and nothing required beyond Python.** Settings live on
+  the devices, so they keep working with Dendrite closed. Qt is optional,
+  for the tray icon and a window of its own.
 
 ## Supported devices
 
@@ -46,9 +49,13 @@
 
 ## Quick start
 
-You need Python 3.9 or newer and a web browser. For PC sound you also need
-PipeWire with its command line tools (`pactl`, `pw-cli`, `pw-dump`) and its
-`filter-chain` user service, which current desktops ship.
+You need Python 3.9 or newer and a web browser. Optional extras:
+
+| For | Install |
+|---|---|
+| PC sound (equalizer, surround) | PipeWire with `pactl`, `pw-cli`, `pw-dump` and its `filter-chain` user service, which current desktops ship |
+| The tray icon and battery alerts | Qt for Python (`python-pyqt6` on Arch, or PySide6) |
+| A window of its own, without a browser | Qt WebEngine as well (`python-pyqt6-webengine`) |
 
 ```sh
 git clone https://github.com/viper9503/Dendrite.git
@@ -73,6 +80,12 @@ python3 -m dendrite gui --demo
 
 To update later, pull and run the installer again; it only asks for `sudo`
 if the udev rule has changed. `bash uninstall.sh` removes everything.
+
+On Arch-based systems there is also a package recipe:
+
+```sh
+cd packaging/aur && makepkg -si
+```
 
 ## A look around
 
@@ -110,10 +123,27 @@ libraries install. To change how the virtual room sounds, point it at a
 
 ### The window
 
-`dendrite gui` opens the panel in a window of its own when a Chromium-based
-browser is installed, and as a tab in your default browser otherwise. It
-works in Firefox too; `--tab` always uses your default browser. The helper
-behind it stops a few seconds after you close the panel.
+`dendrite gui` shows the panel in a real window of its own when Qt WebEngine
+is installed. Without it, the panel opens as an app-style window of a
+Chromium-based browser if you have one, and as a tab in your default
+browser otherwise. It works in Firefox too, and `--tab` always uses your
+default browser. The helper behind it stops when you close the panel.
+
+### The tray icon
+
+```sh
+dendrite tray                  # run it now
+dendrite tray --autostart on   # and at every login
+```
+
+A headset in your system tray with its battery as a bar underneath: green,
+amber, then red. It turns red at 20% and warns you once, and once more at
+10%. A click opens the panel, and the menu has "Start at login" too. While
+only the tray is running the devices are asked once a minute.
+
+<p align="center">
+  <img src="docs/tray.png" width="560" alt="The tray icon at different battery levels, on a dark and a light panel">
+</p>
 
 ## Command line
 
@@ -254,9 +284,11 @@ dendrite/
   panel.py      what the UI may read and change, with validation
   hub.py        shared state, polling and change notifications
   server.py     HTTP API and static files
+  desktop.py    tray icon and native window (the only part that needs Qt)
   web/          the UI: plain ES modules and CSS, no build step
-tests/          protocol bytes, validation, the HTTP layer
+tests/          protocol bytes, validation, the HTTP layer, the tray
 tools/          browser checks and the script that makes the screenshots
+packaging/aur/  PKGBUILD for Arch-based systems
 ```
 
 ```sh

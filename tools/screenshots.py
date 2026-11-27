@@ -140,8 +140,41 @@ def demo(url: str) -> None:
         print(f"wrote docs/demo.gif ({film.count} frames, {target.stat().st_size / 1e6:.1f} MB)")
 
 
+def tray_icons() -> None:
+    """docs/tray.png: the tray icon at a range of levels, on a dark and a light panel."""
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from dendrite import desktop
+    if not desktop.tray_available():
+        print("skipped docs/tray.png: Qt for Python is not installed")
+        return
+    from dendrite.desktop import QtCore, QtGui
+    app = desktop._application()  # noqa: F841 - painting needs one to exist
+    levels = (100, 75, 45, 20, 8, None)
+    cell, pad = 96, 24
+    sheet = QtGui.QPixmap(len(levels) * cell + 2 * pad, 2 * (cell + 34))
+    sheet.fill(QtGui.QColor("#1b1e24"))
+    painter = QtGui.QPainter(sheet)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.fillRect(0, sheet.height() // 2, sheet.width(), sheet.height() // 2,
+                     QtGui.QColor("#eff0f1"))
+    for row, ink in enumerate(("#c9ced8", "#3a4150")):
+        top = row * (cell + 34) + 16
+        for column, level in enumerate(levels):
+            left = pad + column * cell
+            painter.drawPixmap(left + 16, top, desktop.paint_icon(level).pixmap(64, 64))
+            painter.setPen(QtGui.QColor(ink))
+            painter.drawText(QtCore.QRectF(left, top + 70, cell, 20),
+                             QtCore.Qt.AlignmentFlag.AlignCenter,
+                             "off" if level is None else f"{level}%")
+    painter.end()
+    sheet.save(str(DOCS / "tray.png"))
+    print("wrote docs/tray.png")
+
+
 def main() -> None:
     DOCS.mkdir(exist_ok=True)
+    tray_icons()
     hub, server = start_panel()
     try:
         stills(server.url)

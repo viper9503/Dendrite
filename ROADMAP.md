@@ -24,16 +24,15 @@ Everything Synapse stores **on the devices** is covered.
 
 Dendrite also does a few things Synapse does not: a bass control for the
 speakers (Synapse leaves that to the knob), a readout of what the speakers
-are really showing, and a command line for every setting.
+are really showing, a tray icon with the headset's battery and low-battery
+warnings, and a command line for every setting.
 
 ## What could come next
 
 Roughly in the order that makes sense to build.
 
-1. **A background service.** Most of the ideas below need Dendrite to keep
-   running after its window is closed. A small systemd user service would
-   make these possible:
-   - a tray icon with the headset's battery, and a low-battery notification
+1. **More for the tray icon to do.** `dendrite tray` already keeps running
+   in the background. That makes these possible:
    - headset updates driven by its own events (battery, mute button, link,
      sidetone wheel). The speakers' knob already works this way; for the
      headset the panel still asks once a second, because its event formats
@@ -50,14 +49,12 @@ Roughly in the order that makes sense to build.
    between in one click, or automatically per game or application.
 4. **Microphone processing on the PC.** Noise suppression and a mic
    equalizer through PipeWire, in the same way as the software equalizer.
-5. **A native window.** The panel is a web page, so today it opens in a
-   browser. A small GTK or Qt shell around the same page would make it a
-   regular desktop window with no browser shortcuts or menus.
-6. **A hosted page for the headset.** The headset can be driven straight
+5. **A hosted page for the headset.** The headset can be driven straight
    from a web page through WebHID, with nothing to install, on any
    operating system. The speakers cannot (see the README).
-7. **An optional login for the local server**, for shared computers.
-8. **Packages**: AUR, Flatpak.
+6. **An optional login for the local server**, for shared computers.
+7. **Packages.** The AUR recipe in `packaging/aur` is not published to the
+   AUR yet. A Flatpak would cover other distributions.
 
 ## Not verified yet
 
@@ -77,6 +74,17 @@ testing.
 - **The Default equalizer preset.** On the test headset it reads -2 dB on
   the two highest bands, where Synapse's factory table says flat. Reset
   writes Synapse's flat curve.
+- **The native window.** Written against Qt WebEngine but not run yet: the
+  module was not installed on the development machine. Without it, the
+  panel opens in a browser window as before.
+- **The AUR package.** The recipe has not been built yet, for the same
+  reason (missing build tools).
+- **Low-battery warnings on a real low battery.** The logic is tested, and
+  the tray icon runs on KDE Plasma; the headset has not been run down to
+  20% to see the warning arrive.
+- **Power saving with the tray running.** The tray asks the headset for its
+  battery once a minute. Whether that counts as activity and keeps the
+  headset from switching itself off has not been checked.
 - **Headset events.** The panel listens for the headset's own reports and
   re-reads it when one arrives, but none has been seen on Linux yet, so the
   once-a-second check is what actually keeps the mute state current.
