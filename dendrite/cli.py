@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import __version__, sound
+from . import __version__, server, sound
 from .devices import blackshark as bs
 from .devices import nommo as nm
 from .hidraw import DeviceNotFound, HidError
@@ -269,6 +269,18 @@ def cmd_raw(args) -> None:
                                          bytes(values[3:]))))
 
 
+# -- control panel -----------------------------------------------------------
+def cmd_panel(args) -> int:
+    from . import launcher
+    if args.demo:
+        from .demo import build_demo_hub as build
+    else:
+        from .panel import build_hub as build
+    return launcher.run_panel(
+        build(), port=args.port, open_browser=args.command == "gui",
+        app_window=not getattr(args, "tab", False))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dendrite",
@@ -277,6 +289,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version",
                         version=f"dendrite {__version__}")
     sub = parser.add_subparsers(dest="command")
+
+    for name, summary in (
+            ("gui", "open the control panel"),
+            ("serve", "run the control panel without opening a browser")):
+        panel = sub.add_parser(name, help=summary)
+        panel.add_argument("--port", type=int, default=server.DEFAULT_PORT,
+                           help="port to listen on (default %(default)s)")
+        panel.add_argument("--demo", action="store_true",
+                           help="use simulated devices instead of real ones")
+        if name == "gui":
+            panel.add_argument(
+                "--tab", action="store_true",
+                help="open a tab in your default browser instead of an "
+                     "app window")
+        panel.set_defaults(func=cmd_panel)
 
     sub.add_parser("status", help="show both devices").set_defaults(
         func=cmd_status)
