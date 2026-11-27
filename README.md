@@ -1,30 +1,53 @@
-# Dendrite
+<p align="center">
+  <img src="dendrite/web/assets/icon.svg" width="84" alt="">
+</p>
 
-A control panel for Razer audio gear on Linux. It does for these devices
-what Razer Synapse does on Windows, in a browser window, with no kernel
-module and no dependencies beyond Python.
+<h1 align="center">Dendrite</h1>
 
-![The headset page: battery, equalizer, microphone and power settings](docs/headset.png)
+<p align="center">
+  A control panel for Razer audio gear on Linux.<br>
+  What Synapse does on Windows, in one small window, with nothing to install but Python.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Linux-ff8a4c?style=flat-square" alt="Platform: Linux">
+  <img src="https://img.shields.io/badge/python-3.9%2B-ff8a4c?style=flat-square" alt="Python 3.9 or newer">
+  <img src="https://img.shields.io/badge/dependencies-none-ff8a4c?style=flat-square" alt="No dependencies">
+  <img src="https://img.shields.io/badge/audio-PipeWire-ff8a4c?style=flat-square" alt="Audio: PipeWire">
+</p>
+
+<p align="center">
+  <img src="docs/demo.gif" width="880" alt="Dragging the headset equalizer, switching presets, changing the speaker lighting and turning on virtual surround">
+</p>
+
+## What it does
+
+- **Headset equalizer you can draw.** Four presets, each with its own
+  10-band curve stored on the headset. Drag the curve, or sweep across it.
+- **Speaker lighting with a live preview.** Pick an effect and colors and
+  watch the rings on screen do what the ones on your desk do.
+- **Bass from the keyboard.** The level the speakers' bass knob turns, as a
+  slider. Synapse has no control for it.
+- **Virtual 7.1 surround as a switch.** No download, no activation code.
+- **A software equalizer for any output**, with changes you hear while you
+  drag.
+- **Everything scriptable.** Each setting is also a command.
+- **No kernel module, no daemon, no dependencies.** Settings live on the
+  devices, so they keep working with Dendrite closed.
 
 ## Supported devices
 
-| Device | USB ID | What you can control |
+| Device | USB ID | Settings |
 |---|---|---|
-| Razer BlackShark V3 X HyperSpeed | `1532:057d` (dongle), `1532:057c` (USB cable) | Equalizer presets and their 10-band curves, mic monitoring, mic noise cancellation, mute announcement, wireless power saving, do not disturb. Shows battery, charging, link and mute state. |
-| Razer Nommo Chroma | `1532:0517` | Lighting effect, colors, brightness, equalizer preset. |
+| **Razer BlackShark V3 X HyperSpeed** | `1532:057d` dongle, `1532:057c` cable | Equalizer presets and curves, mic monitoring, mic noise cancellation, mute announcement, wireless power saving, do not disturb. Shows battery, charging, link and mute state. |
+| **Razer Nommo Chroma** | `1532:0517` | Lighting effect, colors, brightness, equalizer preset, bass level. |
+| **Any PipeWire output** | | 10-band equalizer with bass boost, virtual 7.1 surround for headphones. |
 
-Any PipeWire output also gets a software equalizer with bass boost, and
-headphones get virtual 7.1 surround.
+## Quick start
 
-Settings are written to the devices themselves, so they keep working with
-Dendrite closed.
-
-## Install
-
-Dendrite needs Python 3.9 or newer and a web browser. The PC sound page also
-needs PipeWire with its command line tools (`pactl`, `pw-cli`, `pw-dump`)
-and its `filter-chain` systemd user service, which most current desktops
-ship.
+You need Python 3.9 or newer and a web browser. For PC sound you also need
+PipeWire with its command line tools (`pactl`, `pw-cli`, `pw-dump`) and its
+`filter-chain` user service, which current desktops ship.
 
 ```sh
 git clone https://github.com/viper9503/Dendrite.git
@@ -34,14 +57,14 @@ bash install.sh
 
 The installer asks for `sudo` once, to add a udev rule that lets your user
 talk to the devices. Everything else goes under `~/.local`. Replug the
-devices afterwards, then start Dendrite from your application menu or with:
+devices, then open **Dendrite** from your application menu or run:
 
 ```sh
 dendrite gui
 ```
 
-To look around without the hardware, run it straight from the checkout with
-simulated devices:
+No hardware at hand? Try it on simulated devices, straight from the
+checkout:
 
 ```sh
 python3 -m dendrite gui --demo
@@ -49,139 +72,201 @@ python3 -m dendrite gui --demo
 
 `bash uninstall.sh` removes it again.
 
-## The control panel
+## A look around
 
-`dendrite gui` opens the panel in its own window if a Chromium-based browser
-is installed, and in a tab of your default browser otherwise (`--tab` forces
-a tab). It stops by itself a few seconds after you close it.
+### Headset
 
-**Headset.** Pick an equalizer preset, or drag the curve to reshape it. The
-headset stores one curve per preset, so an edit changes that preset until
-you press Reset. Battery level and the mute button's state update live.
+Battery, link and mute state update by themselves. The headset keeps one
+curve per preset, so editing a curve changes that preset until you press
+Reset.
 
-**Speakers.** Choose a lighting effect and watch it on the preview before you
-look at your desk. The panel reads the effect and colors back from the
-speakers, so it always shows what they are really doing.
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/headset-light.png">
+  <img src="docs/headset.png" alt="The headset page: battery, equalizer, microphone and power settings">
+</picture>
 
-![The speakers page with the lighting preview](docs/speakers.png)
+### Speakers
 
-**PC sound.** A 10-band equalizer and bass boost for any output, and virtual
-surround for headphones. Each one appears as an extra output device and
-becomes the default while it is on. Dragging the equalizer changes the sound
-immediately, with no gap in playback. Dendrite switches PipeWire's
-`filter-chain` service on for its first filter and off after its last,
-unless the service was already running for something else.
+The panel reads the effect and colors back from the speakers, so it always
+shows what they are really doing. The bass slider and the bass knob move
+together.
 
-![The PC sound page](docs/sound.png)
+![The speakers page: lighting preview, effects, colors, equalizer preset and bass](docs/speakers.png)
 
-Virtual surround needs a 14-channel HeSuVi impulse response (`.wav`). The
-[HeSuVi project](https://sourceforge.net/projects/hesuvi/) publishes many.
+### PC sound
+
+Processing done on the computer, for any output. Each filter appears as an
+extra output device and takes over as the default while it is on; switching
+it off hands the default back.
+
+Virtual surround works out of the box with the head model that PipeWire's
+libraries install. To change how the virtual room sounds, point it at a
+14-channel impulse response from the
+[HeSuVi project](https://sourceforge.net/projects/hesuvi/) instead.
+
+![The PC sound page: software equalizer and virtual surround](docs/sound.png)
+
+### The window
+
+`dendrite gui` opens the panel in a window of its own when a Chromium-based
+browser is installed, and as a tab in your default browser otherwise. It
+works in Firefox too; `--tab` always uses your default browser. The helper
+behind it stops a few seconds after you close the panel.
 
 ## Command line
 
-Everything in the panel can also be scripted. Run an action without a value
-to read the current setting.
+Run an action without a value to read the current setting.
 
-| Headset | |
+<details>
+<summary><b>Headset</b></summary>
+
+| Command | |
 |---|---|
-| `dendrite headset` | status of every setting |
+| `dendrite headset` | every setting at a glance |
 | `dendrite headset battery` | battery and charging state |
 | `dendrite headset eq game` | `default`, `game`, `music` or `movie` |
 | `dendrite headset eq-bands 2 1 0 0 -1 0 1 2 3 2` | rewrite the active preset's curve, -6 to +6 dB |
 | `dendrite headset eq-bands reset` | restore the active preset's factory curve |
 | `dendrite headset sidetone 8` | mic monitoring, 0 to 15, or `off` |
 | `dendrite headset noise-cancellation on` | microphone noise cancellation |
-| `dendrite headset mute-prompt off` | voice that announces mute and unmute (firmware 1.5+) |
+| `dendrite headset mute-prompt off` | the voice that announces mute and unmute (firmware 1.5+) |
 | `dendrite headset auto-off 30` | power saving in minutes, or `off` |
 | `dendrite headset dnd on` | block Bluetooth calls while on the dongle |
 
-| Speakers | |
+</details>
+
+<details>
+<summary><b>Speakers</b></summary>
+
+| Command | |
 |---|---|
-| `dendrite speakers` | status of every setting |
+| `dendrite speakers` | every setting at a glance |
 | `dendrite speakers eq music` | `default`, `game`, `music` or `movie` |
+| `dendrite speakers bass 70` | 0 to 100 |
 | `dendrite speakers brightness 60` | 0 to 100 |
 | `dendrite speakers light static 00ff88` | one color |
 | `dendrite speakers light breathing ff0000 0000ff` | none (random), one or two colors |
-| `dendrite speakers light spectrum` / `wave right` / `off` | |
+| `dendrite speakers light spectrum` | also `wave left`, `wave right`, `off` |
 
-| PC sound | |
+</details>
+
+<details>
+<summary><b>PC sound</b></summary>
+
+| Command | |
 |---|---|
 | `dendrite sound sinks` | list outputs |
 | `dendrite sound eq 4 3 1 0 0 0 0 1 2 3 --bass 3` | 10 bands, -12 to +12 dB |
-| `dendrite sound surround ~/hrir.wav` | virtual 7.1 for headphones |
-| `dendrite sound eq off` / `surround off` | |
+| `dendrite sound eq on` / `off` | |
+| `dendrite sound surround on` / `off` | virtual 7.1 with the built-in head model |
+| `dendrite sound surround ~/room.wav` | use a HeSuVi file of your own |
+| `dendrite sound surround builtin` | go back to the built-in one |
 | `--sink nommo` | play through the output whose name contains this |
 
-`dendrite status` shows both devices, and `dendrite raw` sends a raw command
-for protocol work.
+</details>
+
+`dendrite status` shows both devices, and `dendrite raw` sends a single raw
+command for protocol work.
 
 ## Coming from Synapse
 
 | In Synapse | In Dendrite |
 |---|---|
-| Headset equalizer presets and band sliders | Same, stored on the headset |
-| Mic monitoring, noise cancellation, audio prompts | Same, stored on the headset |
-| Wireless power saving, do not disturb | Same, stored on the headset |
-| Nommo equalizer presets, brightness | Same, stored on the speakers |
-| Nommo quick effects: static, breathing, spectrum cycling, wave | The speakers' built-in effects, which keep playing without any software running |
-| Volume and microphone level sliders | Your desktop's volume control (Synapse only mirrors the Windows sliders) |
-| THX Spatial Audio / 7.1 Surround | Virtual surround under PC sound |
+| Headset equalizer, mic monitoring, noise cancellation, audio prompts, power saving, do not disturb | The same settings, stored on the headset |
+| Nommo equalizer presets and brightness | The same, stored on the speakers |
+| Static, breathing, spectrum cycling and wave | The speakers' built-in effects, which play without any software running |
+| 7.1 Surround Sound | Virtual surround under PC sound |
 | Bass boost and custom speaker EQ | Equalizer under PC sound |
+| Volume and microphone sliders | Your desktop's volume control; Synapse only mirrors the Windows sliders |
 
-Not covered: the Audio Meter and Tidal effects and Chroma Studio (Synapse
-renders those on the PC and streams them frame by frame), switching the
-lighting off with the display, firmware updates and factory reset.
+Not covered yet: the Audio Meter and Tidal effects and Chroma Studio, which
+Synapse draws on the PC and streams to the speakers, lights off with the
+display, firmware updates and factory reset. See the
+[roadmap](ROADMAP.md) for those and for what could come next.
 
 ## How it works
 
-```
- browser UI  <-- HTTP + server-sent events -->  dendrite server  --> hidraw    --> headset, speakers
- (dendrite/web)        127.0.0.1:3637            (Python stdlib)  --> PipeWire  --> filter-chain
+```mermaid
+flowchart LR
+    ui["Panel<br>(a web page)"] <-- "HTTP on 127.0.0.1" --> server["Dendrite<br>(Python)"]
+    server -- hidraw --> headset["Headset"]
+    server -- hidraw --> speakers["Speakers"]
+    server -- "filter-chain configs" --> pipewire["PipeWire"]
 ```
 
-The panel is a static web page served by a small local server, which is the
+The panel is a static web page served by a small local helper, which is the
 only part that touches hardware. Device settings travel as HID feature
-reports over `hidraw`; PC sound is a pair of drop-in configs for PipeWire's
-stock `filter-chain.service`.
+reports over `hidraw`. PC sound is a pair of drop-in configs for PipeWire's
+stock `filter-chain` service, which Dendrite switches on for its first
+filter and off after its last, unless it was already running for something
+else.
 
-The server listens on the loopback interface only. It checks the `Host` of
+The helper listens on the loopback interface only. It checks the `Host` of
 every request, refuses API requests that come from another site, and
 accepts changes only as JSON, so a web page you visit cannot reach your
 devices through it. There is no login, though: like the devices themselves,
 the panel is open to any program running on your computer and to other
 people logged in to it.
 
-**Why not a hosted website with WebHID?** Chromium only lets a page send HID
-feature reports that the device's report descriptor declares. The headset
-declares its control report, but the Nommo Chroma does not, and WebUSB
-refuses HID and audio interfaces outright. A local helper works for both
-devices and in every browser.
+<details>
+<summary><b>How is this different from OpenRazer?</b></summary>
+
+[OpenRazer](https://openrazer.github.io/) is a driver project: kernel
+modules and a background daemon for a very wide range of Razer devices,
+used through separate front-ends such as Polychromatic. Dendrite is an app
+for two devices. It talks to them from user space, with no kernel module
+and no daemon, and brings its own interface.
+
+For these two devices the coverage differs. OpenRazer drives the Nommo
+Chroma's lighting but not its equalizer presets or bass level. For the
+BlackShark V3 X HyperSpeed it had no released support when this was written
+(November 2026), only an open pull request. PC-side sound is outside its
+scope. Dendrite builds on OpenRazer's protocol work for the speaker
+lighting and part of the headset. The two have not been tested side by
+side.
+
+</details>
+
+<details>
+<summary><b>Why not a hosted website with WebHID?</b></summary>
+
+Chromium only lets a page send HID feature reports that the device's report
+descriptor declares. The headset declares its control report, but the Nommo
+Chroma does not, and WebUSB refuses HID and audio interfaces outright. A
+local helper works for both devices and in every browser.
+
+</details>
 
 ## Development
 
 ```
 dendrite/
-  devices/      one protocol module per device (blackshark.py, nommo.py)
-  hidraw.py     feature reports over /dev/hidraw*, no third-party code
+  devices/      one protocol module per device
+  hidraw.py     feature reports over /dev/hidraw*
   sound.py      PipeWire filter-chain configs and live updates
   panel.py      what the UI may read and change, with validation
   hub.py        shared state, polling and change notifications
   server.py     HTTP API and static files
   web/          the UI: plain ES modules and CSS, no build step
 tests/          protocol bytes, validation, the HTTP layer
+tools/          browser checks and the script that makes the screenshots
 ```
-
-Run the tests with:
 
 ```sh
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests   # no hardware needed
+python3 tools/check_ui.py               # drives the panel in a headless browser
+python3 tools/screenshots.py --demo     # regenerates docs/
 ```
 
-They use simulated devices, as does `--demo`, so no hardware is needed.
+Everything runs on simulated devices. The browser tools need a
+Chromium-family browser, and the demo animation needs `ffmpeg`.
 
-Protocol sources: [openrazer](https://github.com/openrazer/openrazer)
-(Nommo lighting, and BlackShark pull request #2899), and the command
+Wire formats, tested and untested commands, and the devices' event reports
+are written down in [docs/protocol.md](docs/protocol.md). They come from
+[openrazer](https://github.com/openrazer/openrazer) and from the command
 definitions and logs of Razer Synapse 4.
+
+---
 
 Dendrite is not affiliated with or endorsed by Razer. Razer, BlackShark,
 Nommo, Chroma and Synapse are trademarks of Razer Inc.
