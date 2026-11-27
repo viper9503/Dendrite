@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=razerctl
+Comment=Control Razer Nommo Chroma and BlackShark V3 X HyperSpeed
+Exec=razerctl gui
+Icon=audio-headset
+Categories=Settings;HardwareSettings;AudioVideo;
+Terminal=false

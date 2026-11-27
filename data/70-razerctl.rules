@@ -1,0 +1,3 @@
+# Let the logged-in user talk to the Razer Nommo Chroma (0517) and the
+# BlackShark V3 X HyperSpeed (057d dongle, 057c USB cable) without root.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0517|057c|057d", TAG+="uaccess"
