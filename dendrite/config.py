@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 
@@ -38,5 +39,12 @@ def update(section: str, values: dict) -> None:
 
 def remove(section: str) -> None:
     data = load()
-    if data.pop(section, None) is not None:
+    if data.pop(section, None) is None:
+        return
+    if data:
         save(data)
+        return
+    # Nothing left to remember: leave no empty file or folder behind.
+    with contextlib.suppress(OSError):
+        os.remove(PATH)
+        os.rmdir(os.path.dirname(PATH))

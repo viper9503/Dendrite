@@ -336,7 +336,7 @@ class SoundController:
 
         if touched("eq_"):
             self._switch(
-                wanted["eq_enabled"], before["eq_enabled"],
+                "eq", wanted["eq_enabled"], before["eq_enabled"],
                 sound.EQ_SINK, wanted["eq_sink"],
                 enable=lambda: sound.enable_eq(
                     wanted["eq_sink"], wanted["eq_gains"], wanted["eq_bass"]),
@@ -347,7 +347,7 @@ class SoundController:
             if wanted["surround_enabled"]:
                 check_head_model(hrir)
             self._switch(
-                wanted["surround_enabled"], before["surround_enabled"],
+                "surround", wanted["surround_enabled"], before["surround_enabled"],
                 sound.SURROUND_SINK, wanted["surround_sink"],
                 enable=lambda: sound.enable_surround(
                     wanted["surround_sink"], hrir),
@@ -360,17 +360,20 @@ class SoundController:
         if chosen:
             config.update("sound", {**config.load().get("sound", {}), **chosen})
 
-    @staticmethod
-    def _switch(wanted: bool, was_on: bool, virtual_sink: str,
-                hardware_sink: str | None, enable, disable) -> None:
+    def _switch(self, feature: str, wanted: bool, was_on: bool,
+                virtual_sink: str, hardware_sink: str | None,
+                enable, disable) -> None:
         """Turn a virtual output on or off and move the default output along.
 
-        Switching on routes all sound through the new output; switching off
-        hands the default back to the hardware it was feeding.
+        Switching on routes all sound through the new output. Switching off
+        hands the default back to whatever had it before.
         """
+        key = f"{feature}_previous_default"
+        saved = config.load().get("sound", {})
         if wanted:
             if not hardware_sink:
                 raise ValueError("pick an output device first")
+            previous = sound.default_sink()
             enable()
             if was_on:
                 return
@@ -382,11 +385,31 @@ class SoundController:
                 disable()
                 raise sound.SoundError(
                     "PipeWire could not start the filter") from None
+            config.update("sound", {**saved, key: previous})
         elif was_on:
             was_default = sound.default_sink() == virtual_sink
             disable()
-            if was_default and hardware_sink:
-                sound.set_default_sink(hardware_sink)
+            previous = saved.pop(key, None)
+            if was_default:
+                # The earlier default may have been unplugged in the meantime.
+                still_there = previous in self._outputs()
+                fallback = previous if still_there else hardware_sink
+                if fallback:
+                    sound.set_default_sink(fallback)
+            if saved:
+                config.update("sound", saved)
+            else:
+                config.remove("sound")
+
+    @staticmethod
+    def _outputs() -> set[str]:
+        """Everything the default output could be handed to right now."""
+        outputs = {name for name, _label in sound.list_sinks()}
+        if sound.eq_enabled():
+            outputs.add(sound.EQ_SINK)
+        if sound.surround_enabled():
+            outputs.add(sound.SURROUND_SINK)
+        return outputs
 
 
 def check_head_model(path: str | None) -> None:

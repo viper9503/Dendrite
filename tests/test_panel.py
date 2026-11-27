@@ -249,6 +249,28 @@ class SoundSettings(unittest.TestCase):
         self.controller.apply({"eq_enabled": False})
         self.assertEqual(self.default, "speakers_sink")
 
+    def test_switching_off_hands_the_default_back_to_what_had_it(self):
+        # Speakers are the default; surround feeds the headphones.
+        with mock.patch.object(sound, "head_model", return_value="/x/default.sofa"):
+            self.controller.apply({"surround_enabled": True})
+        self.assertEqual(self.default, sound.SURROUND_SINK)
+        self.controller.apply({"surround_enabled": False})
+        self.assertEqual(self.default, "speakers_sink")
+        self.assertNotIn("sound", self.config.load())
+
+    def test_falls_back_to_its_own_device_if_the_old_default_is_gone(self):
+        self.default = "unplugged_sink"
+        with mock.patch.object(sound, "head_model", return_value="/x/default.sofa"):
+            self.controller.apply({"surround_enabled": True})
+        self.controller.apply({"surround_enabled": False})
+        self.assertEqual(self.default, "phones_sink")
+
+    def test_leaves_the_default_alone_if_it_was_moved_elsewhere(self):
+        self.controller.apply({"eq_enabled": True})
+        self.default = "phones_sink"  # the user picked another output meanwhile
+        self.controller.apply({"eq_enabled": False})
+        self.assertEqual(self.default, "phones_sink")
+
     def test_only_outputs_that_exist_are_accepted(self):
         for key in ("eq_sink", "surround_sink"):
             with self.subTest(key), self.assertRaisesRegex(ValueError, "no such output"):
