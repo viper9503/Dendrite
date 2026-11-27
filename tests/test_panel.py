@@ -286,6 +286,35 @@ class Following(unittest.TestCase):
         time.sleep(0.15)
         self.assertLessEqual(self.headset.reads["full"] - full_reads, 3)
 
+    def test_the_tray_alone_gets_a_slow_pace(self):
+        self.hub.BACKGROUND_SECONDS = 0.3
+        self.hub.subscribe(background=True)
+        time.sleep(0.5)
+        # One read on arrival, then one per (shortened) minute, never the quick kind.
+        self.assertLessEqual(self.headset.reads["full"], 4)
+        self.assertEqual(self.headset.reads["quick"], 0)
+
+    def test_an_open_panel_restores_the_usual_pace(self):
+        self.hub.BACKGROUND_SECONDS = 30
+        self.hub.subscribe(background=True)
+        time.sleep(0.1)
+        before = self.headset.reads["full"]
+        self.hub.subscribe("headset")
+        time.sleep(0.1)
+        self.assertGreater(self.headset.reads["full"], before)  # read at once on opening
+        time.sleep(0.5)
+        self.assertGreaterEqual(self.headset.reads["full"], before + 2)
+
+    def test_the_tray_does_not_count_as_someone_viewing_the_panel(self):
+        self.hub.subscribe(background=True)
+        self.assertIsNotNone(self.hub.idle_seconds())
+
+    def test_announcements_reach_the_tray_too(self):
+        tray = self.drained(self.hub.subscribe(background=True))
+        self.headset._state["battery"] = 19
+        self.headset.announce()
+        self.assertEqual(tray.get(timeout=0.3)["headset"]["battery"], 19)
+
     def test_announcements_are_ignored_while_nobody_is_watching(self):
         before = dict(self.speakers.reads)
         self.speakers.announce(bass=5)

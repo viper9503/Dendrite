@@ -14,6 +14,9 @@ device allows, and only while someone is looking:
   comes, which is both instant and free.
 - Where a device does not announce a change, a quick check of just those
   values, about once a second, and only for the section on screen.
+
+A listener in the background (the tray icon, which only shows the battery)
+is content with a full read once a minute.
 """
 
 from __future__ import annotations
@@ -24,6 +27,9 @@ import time
 from typing import Any, Iterator, Protocol
 
 State = dict[str, Any]
+
+#: Stands in for a section name: a listener with nothing on screen at all.
+BACKGROUND = object()
 
 
 class Controller(Protocol):
@@ -69,6 +75,8 @@ class Hub:
     FULL_SECONDS = 5.0
     #: The same for a device that is not answering, while its page is open.
     RETRY_SECONDS = 2.0
+    #: Seconds between full reads while only background listeners remain.
+    BACKGROUND_SECONDS = 60.0
 
     def __init__(self, controllers: dict[str, Controller]):
         self._controllers = controllers
@@ -77,6 +85,7 @@ class Hub:
         self._locks = {name: threading.Lock() for name in controllers}
         self._state: dict[str, State] = {name: {} for name in controllers}
         # Each listener, with the section it has on screen (None: none).
+        # A background listener is recorded as BACKGROUND instead.
         self._listeners: dict[queue.Queue, str | None] = {}
         self._guard = threading.Lock()
         self._stop = threading.Event()
@@ -154,13 +163,23 @@ class Hub:
         return self._store(name, {**current, **partial})
 
     # -- listeners -----------------------------------------------------------
-    def subscribe(self, focus: str | None = None) -> queue.Queue:
-        """Start listening. `focus` is the section this listener has on screen."""
+    def subscribe(self, focus: str | None = None,
+                  background: bool = False) -> queue.Queue:
+        """Start listening.
+
+        `focus` is the section this listener has on screen. A background
+        listener has nothing on screen and can wait a minute for news.
+        """
         listener: queue.Queue = queue.Queue(maxsize=8)
         with self._guard:
-            self._listeners[listener] = focus if focus in self._controllers else None
+            if background:
+                self._listeners[listener] = BACKGROUND
+            else:
+                self._listeners[listener] = focus if focus in self._controllers else None
             self._had_listener = True
-        # Nobody was polling while nobody watched, so the state may be old.
+            # With nobody watching, or only the tray, the state may be up to
+            # a minute old. Read everything now.
+            self._read_now.update(self._controllers)
         self._wake_all()
         return listener
 
@@ -173,6 +192,12 @@ class Hub:
         """Whether anyone is listening at all, and whether anyone has this section on screen."""
         with self._guard:
             return bool(self._listeners), name in self._listeners.values()
+
+    def _pace(self) -> float:
+        """Seconds between full reads, given who is listening."""
+        with self._guard:
+            in_front = any(focus is not BACKGROUND for focus in self._listeners.values())
+        return self.FULL_SECONDS if in_front else self.BACKGROUND_SECONDS
 
     def _publish(self) -> None:
         with self._guard:
@@ -193,7 +218,7 @@ class Hub:
         Before the first listener arrives this counts from start-up.
         """
         with self._guard:
-            if self._listeners:
+            if any(focus is not BACKGROUND for focus in self._listeners.values()):
                 return None
             return time.monotonic() - self._last_listener_seen
 
@@ -258,14 +283,14 @@ class Hub:
                 usable = self._usable(name)
                 # A device that is off is asked again sooner while its page
                 # is open, so it appears promptly when it is switched on.
-                wait = self.FULL_SECONDS if usable or not on_screen else self.RETRY_SECONDS
+                wait = self._pace() if usable or not on_screen else self.RETRY_SECONDS
                 full_due = time.monotonic() + wait
                 quick = quick and usable
             elif quick and not self._watch(name):
                 # The quick check could not tell. Read in full, and leave the
                 # quick checks alone until the next full read has gone well.
                 self.refresh(name)
-                full_due = quick_from = time.monotonic() + self.FULL_SECONDS
+                full_due = quick_from = time.monotonic() + self._pace()
                 quick = False
             until_full = max(full_due - time.monotonic(), 0.0)
             self._sleep(name, min(interval, until_full) if quick else until_full)

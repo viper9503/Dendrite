@@ -258,6 +258,21 @@ def find_running(port: int = DEFAULT_PORT) -> str | None:
     return None
 
 
+def start(hub: Hub, port: int = DEFAULT_PORT) -> PanelServer:
+    """Begin serving the panel and following the devices, in the background."""
+    server = PanelServer(hub, port)
+    hub.refresh()
+    hub.start()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def stop(server: PanelServer) -> None:
+    server.hub.stop()
+    server.shutdown()
+    server.server_close()
+
+
 def serve(hub: Hub, port: int = DEFAULT_PORT, exit_when_idle: bool = False,
           on_ready=None) -> None:
     """Run the panel until interrupted.
@@ -266,10 +281,7 @@ def serve(hub: Hub, port: int = DEFAULT_PORT, exit_when_idle: bool = False,
     showing the panel is closed, so launching the panel from a menu entry
     does not leave a process behind.
     """
-    server = PanelServer(hub, port)
-    hub.refresh()
-    hub.start()
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = start(hub, port)
     if on_ready:
         on_ready(server.url)
     try:
@@ -285,6 +297,4 @@ def serve(hub: Hub, port: int = DEFAULT_PORT, exit_when_idle: bool = False,
     except KeyboardInterrupt:
         pass
     finally:
-        hub.stop()
-        server.shutdown()
-        server.server_close()
+        stop(server)
