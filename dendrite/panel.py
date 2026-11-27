@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import contextlib
 import os
+import threading
 import wave
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from . import config, sound
 from .devices import blackshark as bs
 from .devices import nommo as nm
-from .hidraw import DeviceNotFound, HidError
+from .hidraw import DeviceNotFound, HidDevice, HidError
 from .hub import Controller, Hub, State
 
 
@@ -136,6 +137,38 @@ class Link:
             raise
 
 
+RECONNECT_SECONDS = 3.0
+
+
+def announcements(find_node: Callable[[], Any],
+                  parse: Callable[[bytes], State | None],
+                  stop: threading.Event) -> Iterator[State]:
+    """Yield what a device announces by itself, for as long as it is around.
+
+    `parse` turns an input report into the change it describes, or None for
+    a report that is not about the device's state. Listening is free: the
+    thread sleeps until the device has something to say.
+    """
+    while not stop.is_set():
+        try:
+            with HidDevice(find_node()) as device:
+                while not stop.is_set():
+                    report = device.read_report(timeout=1.0)
+                    if report is None:
+                        continue
+                    change = parse(report)
+                    # A turning knob sends a burst of reports. Only where it
+                    # ended up matters, so skip ahead to the last one.
+                    while (report := device.read_report(timeout=0)) is not None:
+                        newer = parse(report)
+                        change = change if newer is None else newer
+                    if change is not None:
+                        yield change
+        except HidError:
+            # Unplugged, or not plugged in yet. Look again in a moment.
+            stop.wait(RECONNECT_SECONDS)
+
+
 # -- headset ---------------------------------------------------------------------
 class HeadsetController:
     """Razer BlackShark V3 X HyperSpeed."""
@@ -164,7 +197,8 @@ class HeadsetController:
                 lambda dev, v: dev.set_auto_off_enabled(v)),
     )
     # What a hand can change on the headset itself: the mute button and
-    # the charging cable. Checked once a second while its page is open.
+    # the charging cable. Checked once a second while its page is open,
+    # in case the headset does not announce them (see events below).
     WATCH = {"mic_muted": lambda dev: dev.mic_muted(),
              "charging": lambda dev: dev.charging()}
     WATCH_SECONDS = 1.0
@@ -217,6 +251,12 @@ class HeadsetController:
         except HidError:
             return None
 
+    def events(self, stop: threading.Event) -> Iterator[State]:
+        # The headset announces battery, mute, link and sidetone changes.
+        # Their layouts are unconfirmed, so each one just asks for a re-read.
+        return announcements(
+            bs.find_node, lambda report: {} if bs.is_event(report) else None, stop)
+
 
 # -- speakers --------------------------------------------------------------------
 class SpeakersController:
@@ -239,11 +279,6 @@ class SpeakersController:
         Setting("direction", choice(nm.WAVE_DIRECTIONS)),
     )
     LIGHTING_KEYS = ("effect", "colors", "direction")
-    # The bass knob. One short exchange, checked five times a second while
-    # the speakers' page is open, so the slider follows the knob.
-    WATCH = {"bass": lambda dev: dev.bass()}
-    WATCH_SECONDS = 0.2
-
     def __init__(self):
         self._link = Link(nm.Nommo.open)
 
@@ -287,12 +322,10 @@ class SpeakersController:
                 speakers.set_lighting(
                     self._merged(speakers.lighting(), parsed))
 
-    def watch(self) -> State | None:
-        try:
-            with self._link.use() as speakers:
-                return {key: read(speakers) for key, read in self.WATCH.items()}
-        except HidError:
-            return None
+    def events(self, stop: threading.Event) -> Iterator[State]:
+        # The speakers report every knob movement with the new bass level
+        # in it, so the slider follows the knob with nothing to ask.
+        return announcements(lambda: nm.find_nodes()[0], nm.parse_event, stop)
 
     def _merged(self, current: nm.Lighting, parsed: State) -> nm.Lighting:
         """The current effect with the requested changes laid over it."""

@@ -9,6 +9,9 @@ real one it wraps, but keeps its state in memory.
 from __future__ import annotations
 
 import copy
+import queue
+
+from typing import Iterator
 
 from .devices import blackshark as bs
 from .hub import Controller, Hub, State
@@ -24,6 +27,7 @@ class DemoController:
         self.WATCH_SECONDS = getattr(real, "WATCH_SECONDS", None)
         #: How often each kind of read happened, for the tests.
         self.reads = {"full": 0, "quick": 0}
+        self._announced: queue.Queue = queue.Queue()
 
     def describe(self) -> State:
         return self._real.describe()
@@ -37,6 +41,21 @@ class DemoController:
             return None
         self.reads["quick"] += 1
         return {key: self._state[key] for key in getattr(self._real, "WATCH", ())}
+
+    def announce(self, **change) -> None:
+        """As if the device reported this change itself (a knob was turned).
+
+        Without arguments: as if it reported only that something changed.
+        """
+        self._state.update(change)
+        self._announced.put(change)
+
+    def events(self, stop) -> Iterator[State]:
+        while not stop.is_set():
+            try:
+                yield self._announced.get(timeout=0.5)
+            except queue.Empty:
+                continue
 
     def apply(self, changes: State) -> None:
         parsed = parse_changes(self._real.SETTINGS, changes)

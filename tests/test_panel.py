@@ -189,7 +189,11 @@ class HubFailures(unittest.TestCase):
 
 
 class Following(unittest.TestCase):
-    """How often each section is read, depending on who is looking at what."""
+    """How each section is kept up to date, depending on who is looking at what.
+
+    In the simulated devices, as in the real ones, the speakers announce
+    their knob and the headset has values that are checked quickly.
+    """
 
     def setUp(self):
         self.hub = build_demo_hub()
@@ -197,69 +201,163 @@ class Following(unittest.TestCase):
         # Same behavior, on a clock fast enough for a test.
         self.hub.FULL_SECONDS = 0.4
         self.hub.RETRY_SECONDS = 0.1
-        self.hub._controllers["speakers"].WATCH_SECONDS = 0.02
-        self.hub._controllers["headset"].WATCH_SECONDS = 0.05
+        self.headset = self.hub._controllers["headset"]
+        self.speakers = self.hub._controllers["speakers"]
+        self.headset.WATCH_SECONDS = 0.05
         self.hub.start()
         self.addCleanup(self.hub.stop)
 
-    def reads(self, section):
-        return dict(self.hub._controllers[section].reads)
-
-    def test_nothing_is_read_while_nobody_is_watching(self):
-        before = {name: self.reads(name) for name in ("headset", "speakers", "sound")}
-        time.sleep(0.3)
-        self.assertEqual({name: self.reads(name) for name in before}, before)
-
-    def test_only_the_page_on_screen_is_checked_quickly(self):
-        self.hub.subscribe("speakers")
-        time.sleep(0.3)
-        self.assertGreater(self.reads("speakers")["quick"], 5)
-        self.assertEqual(self.reads("headset")["quick"], 0)
-        # ... while everything is still read in full now and then.
-        self.assertGreaterEqual(self.reads("headset")["full"], 2)
-        self.assertGreaterEqual(self.reads("sound")["full"], 2)
-
-    def test_a_knob_turn_arrives_within_a_quick_check(self):
-        listener = self.hub.subscribe("speakers")
+    def drained(self, listener):
         time.sleep(0.1)
         while not listener.empty():
             listener.get_nowait()
-        self.hub._controllers["speakers"]._state["bass"] = 11
-        turned = time.monotonic()
-        state = listener.get(timeout=0.3)
-        self.assertEqual(state["speakers"]["bass"], 11)
-        self.assertLess(time.monotonic() - turned, 0.2)
+        return listener
+
+    def test_nothing_is_read_while_nobody_is_watching(self):
+        before = (dict(self.headset.reads), dict(self.speakers.reads))
+        time.sleep(0.3)
+        self.assertEqual((self.headset.reads, self.speakers.reads), before)
+
+    def test_only_the_page_on_screen_is_checked_quickly(self):
+        self.hub.subscribe("headset")
+        time.sleep(0.3)
+        self.assertGreater(self.headset.reads["quick"], 3)
+        # ... while everything is still read in full now and then.
+        self.assertGreaterEqual(self.speakers.reads["full"], 2)
 
     def test_a_hidden_page_gets_no_quick_checks(self):
         self.hub.subscribe(None)
         time.sleep(0.3)
-        self.assertEqual(self.reads("speakers")["quick"], 0)
-        self.assertEqual(self.reads("headset")["quick"], 0)
-        self.assertGreaterEqual(self.reads("speakers")["full"], 2)
+        self.assertEqual(self.headset.reads["quick"], 0)
+        self.assertGreaterEqual(self.headset.reads["full"], 2)
 
     def test_changing_page_moves_the_quick_checks(self):
-        first = self.hub.subscribe("speakers")
+        first = self.hub.subscribe("headset")
         time.sleep(0.15)
         self.hub.unsubscribe(first)
-        self.hub.subscribe("headset")
+        self.hub.subscribe("speakers")
         time.sleep(0.1)
-        speakers_then = self.reads("speakers")["quick"]
+        then = self.headset.reads["quick"]
         time.sleep(0.3)
-        self.assertEqual(self.reads("speakers")["quick"], speakers_then)
-        self.assertGreater(self.reads("headset")["quick"], 2)
+        self.assertEqual(self.headset.reads["quick"], then)
 
     def test_a_device_that_is_off_is_asked_in_full_not_quickly(self):
-        self.hub._controllers["speakers"]._state["online"] = False
-        self.hub.subscribe("speakers")
+        self.headset._state["online"] = False
+        self.hub.subscribe("headset")
         time.sleep(0.45)
-        self.assertEqual(self.reads("speakers")["quick"], 0)
+        self.assertEqual(self.headset.reads["quick"], 0)
         # Asked again sooner than the usual pace, to notice it coming back.
-        self.assertGreaterEqual(self.reads("speakers")["full"], 4)
+        self.assertGreaterEqual(self.headset.reads["full"], 4)
 
     def test_an_unknown_page_name_counts_as_none(self):
         self.hub.subscribe("toaster")
         time.sleep(0.2)
-        self.assertEqual(self.reads("speakers")["quick"], 0)
+        self.assertEqual(self.headset.reads["quick"], 0)
+
+    def test_a_knob_turn_arrives_at_once_without_asking(self):
+        listener = self.drained(self.hub.subscribe("speakers"))
+        asked = dict(self.speakers.reads)
+        turned = time.monotonic()
+        self.speakers.announce(bass=11)
+        state = listener.get(timeout=0.3)
+        self.assertEqual(state["speakers"]["bass"], 11)
+        self.assertLess(time.monotonic() - turned, 0.1)
+        self.assertEqual(self.speakers.reads, asked)
+
+    def test_it_arrives_whichever_page_is_on_screen(self):
+        listener = self.drained(self.hub.subscribe("headset"))
+        self.speakers.announce(bass=77)
+        self.assertEqual(listener.get(timeout=0.3)["speakers"]["bass"], 77)
+
+    def test_a_bare_announcement_has_the_section_read_again(self):
+        listener = self.drained(self.hub.subscribe(None))
+        full_reads = self.headset.reads["full"]
+        self.headset._state["mic_muted"] = True  # the button, behind our back
+        self.headset.announce()
+        state = listener.get(timeout=0.3)
+        self.assertTrue(state["headset"]["mic_muted"])
+        self.assertEqual(self.headset.reads["full"], full_reads + 1)
+
+    def test_a_burst_of_bare_announcements_is_one_read(self):
+        self.drained(self.hub.subscribe(None))
+        full_reads = self.headset.reads["full"]
+        for _ in range(20):
+            self.headset.announce()
+        time.sleep(0.15)
+        self.assertLessEqual(self.headset.reads["full"] - full_reads, 3)
+
+    def test_announcements_are_ignored_while_nobody_is_watching(self):
+        before = dict(self.speakers.reads)
+        self.speakers.announce(bass=5)
+        self.headset.announce()
+        time.sleep(0.2)
+        self.assertEqual(self.speakers.reads, before)
+        self.assertNotEqual(self.hub.state()["speakers"]["bass"], 5)
+
+
+class Announcements(unittest.TestCase):
+    """Listening to a device's own reports (panel.announcements)."""
+
+    class FakeDevice:
+        """Hands out canned input reports, then stops the listener."""
+
+        def __init__(self, bursts, stop):
+            self.bursts = [list(burst) for burst in bursts]
+            self.stop = stop
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read_report(self, timeout):
+            if not self.bursts:
+                self.stop.set()
+                return None
+            if self.bursts[0]:
+                return self.bursts[0].pop(0)
+            if timeout:  # the burst is over; the next blocking read starts a new one
+                self.bursts.pop(0)
+                return self.read_report(timeout)
+            return None
+
+    def listen(self, bursts, parse):
+        import threading
+
+        from dendrite import panel
+        stop = threading.Event()
+        device = self.FakeDevice(bursts, stop)
+        with mock.patch.object(panel, "HidDevice", return_value=device):
+            return list(panel.announcements(lambda: "node", parse, stop))
+
+    def test_a_burst_from_a_turning_knob_is_reduced_to_where_it_ended(self):
+        knob = lambda level: bytes([0x05, 0x0F, 0x19, level])  # noqa: E731
+        volume_key = bytes([0x01, 0xE9, 0x00])
+        changes = self.listen(
+            [[knob(28), volume_key, knob(30), knob(34)], [knob(36)]], nm.parse_event)
+        self.assertEqual(changes, [{"bass": 34}, {"bass": 36}])
+
+    def test_reports_that_are_not_about_state_are_passed_over(self):
+        self.assertEqual(self.listen([[bytes([0x01, 0xEA, 0x00])]], nm.parse_event), [])
+
+    def test_keeps_trying_while_the_device_is_missing(self):
+        import threading
+
+        from dendrite import panel
+        from dendrite.hidraw import DeviceNotFound
+        stop = threading.Event()
+        attempts = []
+
+        def missing():
+            attempts.append(1)
+            if len(attempts) == 3:
+                stop.set()
+            raise DeviceNotFound("not plugged in")
+
+        with mock.patch.object(panel, "RECONNECT_SECONDS", 0.01):
+            self.assertEqual(list(panel.announcements(missing, nm.parse_event, stop)), [])
+        self.assertEqual(len(attempts), 3)
 
 
 class SoundSettings(unittest.TestCase):

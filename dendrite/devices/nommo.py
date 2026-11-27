@@ -9,6 +9,9 @@ Lighting commands follow openrazer (extended matrix, class 0x0F). The EQ
 preset command (class 0x08, id 0x02) was read from Synapse 4's logs. The
 bass level (class 0x08, id 0x07) is the value the bass knob on the right
 speaker changes; Synapse has no control for it.
+
+Turning either knob makes the speakers send an input report by themselves:
+  [0] 0x05  [1] 0x0F  [2] volume knob position  [3] bass level
 """
 
 from __future__ import annotations
@@ -44,6 +47,9 @@ EFFECT_COLORS = {"off": (0, 0), "static": (1, 1), "breathing": (0, 2),
 WAVE_DIRECTIONS = {"left": 1, "right": 2}
 WAVE_DIRECTION_NAMES = {v: k for k, v in WAVE_DIRECTIONS.items()}
 WAVE_SPEED = 0x28
+
+EVENT_REPORT_ID = 0x05
+EVENT_KNOBS = 0x0F
 
 STATUS_NEW, STATUS_BUSY, STATUS_OK, STATUS_FAIL, STATUS_TIMEOUT, \
     STATUS_UNSUPPORTED = range(6)
@@ -146,6 +152,27 @@ def format_color(color: Color) -> str:
     return "#%02x%02x%02x" % tuple(color)
 
 
+def parse_event(report: bytes) -> dict | None:
+    """What an input report says about the speakers' state, if anything.
+
+    The same hidraw node also carries the volume keys the knob sends to
+    the operating system; those are not ours to interpret.
+    """
+    if (len(report) >= 4 and report[0] == EVENT_REPORT_ID
+            and report[1] == EVENT_KNOBS and report[3] <= BASS_MAX):
+        return {"bass": report[3]}
+    return None
+
+
+def find_nodes() -> list:
+    """The speakers' hidraw nodes, the one to try first in front."""
+    nodes = enumerate_devices(pids=(PID,))
+    if not nodes:
+        raise DeviceNotFound("Razer Nommo Chroma not found")
+    # Synapse talks to USB interface 1; fall back to the others.
+    return sorted(nodes, key=lambda n: (n.interface != 1, n.path))
+
+
 class Nommo:
     def __init__(self, device: HidDevice):
         self.dev = device
@@ -154,13 +181,8 @@ class Nommo:
 
     @classmethod
     def open(cls) -> Nommo:
-        nodes = enumerate_devices(pids=(PID,))
-        if not nodes:
-            raise DeviceNotFound("Razer Nommo Chroma not found")
-        # Synapse talks to USB interface 1; fall back to the others.
-        nodes.sort(key=lambda n: (n.interface != 1, n.path))
         last = None
-        for node in nodes:
+        for node in find_nodes():
             try:
                 speaker = cls(HidDevice(node))
             except HidError as exc:

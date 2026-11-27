@@ -8,6 +8,11 @@ cross-checked against openrazer PR #2899.
   [1]  status (0 request)   [7]  command class
   [2]  transaction id       [8]  command id (GET = SET | 0x80)
   [9..] arguments           [62] XOR of bytes 3..60
+
+The headset also sends input reports by itself, starting with 0x05, when
+its battery, mute button, link or sidetone wheel changes. Their layouts are
+known from Synapse's code but have not been confirmed on hardware, so they
+are only used as a signal that something changed.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ PID_DONGLE = 0x057D
 PID_WIRED = 0x057C
 REPORT_ID = 0x07
 REPORT_LEN = 64
+EVENT_REPORT_ID = 0x05
 
 CLASS_INFO = 0x00
 CLASS_POWER = 0x07
@@ -88,6 +94,24 @@ def build_report(transaction_id: int, cmd_class: int, cmd_id: int,
     return bytes(report)
 
 
+def is_event(report: bytes) -> bool:
+    """Whether an input report is the headset announcing a change.
+
+    The same hidraw node carries its media keys and call buttons as well.
+    """
+    return len(report) >= 2 and report[0] == EVENT_REPORT_ID
+
+
+def find_node():
+    """The hidraw node that takes commands."""
+    nodes = enumerate_devices(pids=(PID_DONGLE, PID_WIRED))
+    if not nodes:
+        raise DeviceNotFound("BlackShark V3 X dongle/headset not found")
+    # The control collection lives on USB interface 0. With the headset
+    # on its USB cable the dongle is unlinked, so prefer the cable.
+    return min(nodes, key=lambda n: (n.interface != 0, n.pid != PID_WIRED, n.path))
+
+
 def _encode_db(value: int) -> int:
     """Gains travel as sign and magnitude: -2 dB is 0x82."""
     return (0x80 | -value) if value < 0 else value
@@ -106,13 +130,7 @@ class BlackShark:
 
     @classmethod
     def open(cls) -> BlackShark:
-        nodes = enumerate_devices(pids=(PID_DONGLE, PID_WIRED))
-        if not nodes:
-            raise DeviceNotFound("BlackShark V3 X dongle/headset not found")
-        # The control collection lives on USB interface 0. With the headset
-        # on its USB cable the dongle is unlinked, so prefer the cable.
-        nodes.sort(key=lambda n: (n.interface != 0, n.pid != PID_WIRED, n.path))
-        return cls(HidDevice(nodes[0]))
+        return cls(HidDevice(find_node()))
 
     @property
     def wired(self) -> bool:

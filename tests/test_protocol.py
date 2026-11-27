@@ -53,6 +53,26 @@ class NommoPackets(unittest.TestCase):
         self.assertEqual(report[:17].hex(), "003f000000090f02010501000001ff0000")
 
 
+class Events(unittest.TestCase):
+    """Reports the devices send by themselves."""
+
+    def test_speaker_knob_report_carries_the_bass_level(self):
+        # Captured while the knob was turned: the level read 28 at the time.
+        self.assertEqual(nm.parse_event(bytes.fromhex("050f191c") + bytes(12)), {"bass": 28})
+        self.assertEqual(nm.parse_event(bytes.fromhex("050f171a") + bytes(12)), {"bass": 26})
+
+    def test_other_speaker_reports_are_not_state(self):
+        for report in ("01e90000", "01ea0000", "01000000", "050e191c", "050f", "", "050f19ff"):
+            with self.subTest(report):
+                self.assertIsNone(nm.parse_event(bytes.fromhex(report)))
+
+    def test_headset_event_reports_are_recognized(self):
+        self.assertTrue(bs.is_event(bytes.fromhex("05313d01")))
+        for report in ("0600", "0800", "05", ""):
+            with self.subTest(report):
+                self.assertFalse(bs.is_event(bytes.fromhex(report)))
+
+
 class NommoLighting(unittest.TestCase):
     # Effect arguments as they follow the LED id on the wire.
     CASES = {

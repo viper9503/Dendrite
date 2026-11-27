@@ -1,4 +1,8 @@
-"""Minimal hidraw access (feature reports only), no third-party dependencies."""
+"""Minimal hidraw access, no third-party dependencies.
+
+Feature reports carry the commands and their replies. Input reports are what
+a device sends by itself, for instance when a knob is turned.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +11,7 @@ import errno
 import glob
 import os
 import re
+import select
 from dataclasses import dataclass
 
 try:
@@ -110,6 +115,18 @@ class HidDevice:
             yield
         finally:
             fcntl.flock(self.fd, fcntl.LOCK_UN)
+
+    def read_report(self, timeout: float) -> bytes | None:
+        """Wait for an input report. None if nothing arrives in time."""
+        try:
+            if not select.select([self.fd], [], [], timeout)[0]:
+                return None
+            return os.read(self.fd, 64)
+        except BlockingIOError:
+            return None
+        except OSError as exc:
+            raise HidError(f"Lost {self.info.path}: "
+                           f"{errno.errorcode.get(exc.errno, exc)}") from None
 
     def set_feature(self, data: bytes) -> None:
         """Send a feature report. data[0] is the report id (0 if unnumbered)."""

@@ -215,15 +215,13 @@ def check_speakers(run: Run) -> None:
     page.wait(0.5)
     check("brightness slider", run.state("speakers")["brightness"] == 25)
     check("bass slider", run.state("speakers")["bass"] == 70)
-    quick_checks = lambda section: run.hub._controllers[section].reads["quick"]  # noqa: E731
-    headset_before, speakers_before = quick_checks("headset"), quick_checks("speakers")
-    run.device("speakers")["bass"] = 42
-    page.wait(0.5)
-    check("turning the bass knob moves the slider within half a second",
+    headset_checks = run.hub._controllers["headset"].reads["quick"]
+    run.hub._controllers["speakers"].announce(bass=42)
+    page.wait(0.25)
+    check("turning the bass knob moves the slider at once",
           page.js("document.querySelector('[aria-label=\"Bass\"]').value") == "42")
-    check("only the page on screen is checked that often",
-          quick_checks("speakers") > speakers_before and quick_checks("headset") == headset_before,
-          f"speakers +{quick_checks('speakers') - speakers_before}, headset +{quick_checks('headset') - headset_before}")
+    check("the headset is left alone while another page is on screen",
+          run.hub._controllers["headset"].reads["quick"] == headset_checks)
     page.click(PRESETS, "Movie")
     page.wait(0.4)
     check("speaker equalizer preset", run.state("speakers")["eq_preset"] == "movie")

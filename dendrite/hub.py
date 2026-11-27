@@ -5,13 +5,15 @@ A Hub owns one controller per section of the UI ("headset", "speakers",
 something moved, whether the change came from the panel, the command line
 or a button on the device itself.
 
-Keeping up with the devices costs traffic, so it is done in two tiers and
-only while someone is looking:
+Keeping up with the devices costs traffic, so it is done as cheaply as each
+device allows, and only while someone is looking:
 
 - A full read of every section at a relaxed pace. Most settings only change
   when the user changes them.
-- A quick check, several times a second, of the few values a hand can
-  change (a knob, a button), and only for the section on screen.
+- What a device announces by itself (a knob being turned) is taken as it
+  comes, which is both instant and free.
+- Where a device does not announce a change, a quick check of just those
+  values, about once a second, and only for the section on screen.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from typing import Any, Protocol
+from typing import Any, Iterator, Protocol
 
 State = dict[str, Any]
 
@@ -35,6 +37,17 @@ class Controller(Protocol):
 
     def apply(self, changes: State) -> None:
         """Change settings. Raises ValueError for anything it will not accept."""
+
+
+class Announcing(Protocol):
+    """A controller whose device reports changes by itself."""
+
+    def events(self, stop: threading.Event) -> Iterator[State]:
+        """Yield each change as the device announces it, until stop is set.
+
+        A change is the part of the state that moved. An empty one means
+        "something changed, read the section again".
+        """
 
 
 class Watchable(Protocol):
@@ -68,6 +81,7 @@ class Hub:
         self._guard = threading.Lock()
         self._stop = threading.Event()
         self._wake = {name: threading.Event() for name in controllers}
+        self._read_now: set[str] = set()  # sections asked to be read in full
         self._threads: list[threading.Thread] = []
         self._last_listener_seen = time.monotonic()
         self._had_listener = False
@@ -128,12 +142,16 @@ class Hub:
                 partial = None
             if partial is None:
                 return False
-            with self._guard:
-                current = self._state[name]
-            changed = self._store(name, {**current, **partial})
+            changed = self._overlay(name, partial)
         if changed:
             self._publish()
         return True
+
+    def _overlay(self, name: str, partial: State) -> bool:
+        """Lay freshly read values over a section's state. Needs its lock."""
+        with self._guard:
+            current = self._state[name]
+        return self._store(name, {**current, **partial})
 
     # -- listeners -----------------------------------------------------------
     def subscribe(self, focus: str | None = None) -> queue.Queue:
@@ -191,10 +209,14 @@ class Hub:
         Separate threads keep a slow section (a headset that is switched
         off takes a while to say so) from holding up a quick one.
         """
-        for name in self._controllers:
-            thread = threading.Thread(target=self._follow, args=(name,), daemon=True)
-            thread.start()
-            self._threads.append(thread)
+        for name, controller in self._controllers.items():
+            jobs = [self._follow]
+            if hasattr(controller, "events"):
+                jobs.append(self._listen)
+            for job in jobs:
+                thread = threading.Thread(target=job, args=(name,), daemon=True)
+                thread.start()
+                self._threads.append(thread)
 
     def stop(self) -> None:
         self._stop.set()
@@ -221,6 +243,10 @@ class Hub:
         quick_from = 0.0
         while not self._stop.is_set():
             listening, on_screen = self._attention(name)
+            with self._guard:
+                if name in self._read_now:
+                    self._read_now.discard(name)
+                    full_due = 0.0
             if not listening:
                 full_due = 0.0  # read in full as soon as someone shows up
                 self._sleep(name, None)
@@ -243,3 +269,21 @@ class Hub:
                 quick = False
             until_full = max(full_due - time.monotonic(), 0.0)
             self._sleep(name, min(interval, until_full) if quick else until_full)
+
+    def _listen(self, name: str) -> None:
+        """Take what a device announces by itself, as it comes."""
+        for change in self._controllers[name].events(self._stop):
+            if not self._attention(name)[0]:
+                continue  # nobody is looking, and the next viewer gets a full read
+            if change and self._usable(name):
+                with self._locks[name]:
+                    changed = self._overlay(name, change)
+                if changed:
+                    self._publish()
+            else:
+                # It only says that something moved (or the device just came
+                # back). Have the section read again, once, however many
+                # announcements arrive in the meantime.
+                with self._guard:
+                    self._read_now.add(name)
+                self._wake[name].set()
