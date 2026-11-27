@@ -74,7 +74,9 @@ class Browser:
         self._process.wait(timeout=10)
         for fd in (self._commands, self._replies):
             os.close(fd)
-        self._profile.cleanup()
+        # The browser's helper processes may still be writing to the profile
+        # for a moment after the main one has gone, so removal is best effort.
+        shutil.rmtree(self._profile.name, ignore_errors=True)
 
     # -- protocol ---------------------------------------------------------------
     def _read(self, timeout: float) -> dict | None:
