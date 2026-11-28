@@ -2,7 +2,9 @@
 
 The tray icon shows the headset's battery, warns when it runs low, and
 keeps the panel one click away. The window shows the panel without a
-browser around it.
+browser around it. The two never share a process: the tray icon stays for
+the whole session and has to stay small, and the window brings a browser
+engine with it.
 
 This is the only part of Dendrite with a dependency: Qt for Python (PyQt6
 or PySide6), plus QtWebEngine for the window. Everything else works
@@ -36,6 +38,10 @@ except ImportError:
 
 ICON = Path(__file__).resolve().parent / "web" / "assets" / "icon.svg"
 WINDOW_SIZE = (1240, 860)
+#: The window takes a moment to appear. A second click on the tray icon
+#: within this many seconds is a double click or impatience, not a wish
+#: to close what has not been seen yet.
+SETTLE_SECONDS = 2.0
 
 ACCENT = "#ff8a4c"
 GOOD, WARN, BAD, MUTED = "#4fd98a", "#f6c453", "#ff6b6b", "#8a93a5"
@@ -59,18 +65,25 @@ def window_available() -> bool:
     return _web_engine() is not None
 
 
-def _application():
-    """The Qt application, set up once."""
-    _web_engine()  # Qt wants this loaded before the application exists
+def _application(web_engine: bool = False):
+    """The Qt application, set up once.
+
+    A process that is going to show the panel says so here: Qt wants its
+    web engine loaded before the application exists.
+    """
+    if web_engine:
+        _web_engine()
     app = QtWidgets.QApplication.instance()
     if app is None:
         app = QtWidgets.QApplication(sys.argv[:1])
         app.setApplicationName("Dendrite")
         app.setDesktopFileName("dendrite")  # ties windows to the menu entry
         app.setWindowIcon(QtGui.QIcon(str(ICON)))
-        # Let Ctrl+C in a terminal end the program: Qt's event loop does
+        # Leave in an orderly way when interrupted (Ctrl+C) or asked to
+        # stop (logout, the tray closing its window). Qt's event loop does
         # not look at signals unless Python gets a turn now and then.
-        signal.signal(signal.SIGINT, lambda *_: app.quit())
+        for number in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(number, lambda *_: app.quit())
         app._heartbeat = QtCore.QTimer()
         app._heartbeat.timeout.connect(lambda: None)
         app._heartbeat.start(250)
@@ -98,7 +111,7 @@ def _panel_window(url: str):
 
 def run_window(url: str) -> int:
     """Show the panel in a window of its own until that window is closed."""
-    app = _application()
+    app = _application(web_engine=True)
     app.setQuitOnLastWindowClosed(True)
     window = _panel_window(url)
     window.show()
@@ -164,10 +177,11 @@ ALERT_TEXT = {
 class Tray:
     """The icon in the system tray, kept current from the hub."""
 
-    def __init__(self, app, hub: Hub, url: str):
+    def __init__(self, app, hub: Hub, port: int):
         self.app = app
-        self.url = url
-        self.window = None
+        self.port = port
+        self.panel = None  # the process showing the panel, while there is one
+        self.panel_since = 0.0
         self.alerts = BatteryAlerts()
         self.updates = hub.subscribe(background=True)
 
@@ -176,7 +190,9 @@ class Tray:
         self.summary = self.menu.addAction("")
         self.summary.setEnabled(False)
         self.menu.addSeparator()
-        self.menu.addAction("Open Dendrite", self.open)
+        self.panel_action = self.menu.addAction("", self.toggle_panel)
+        self.menu.aboutToShow.connect(self._name_panel_action)
+        self._name_panel_action()
         self.at_login = self.menu.addAction("Start at login")
         self.at_login.setCheckable(True)
         self.at_login.setChecked(autostart.enabled())
@@ -186,17 +202,20 @@ class Tray:
         self.menu.addAction("Quit", app.quit)
         self.icon.setContextMenu(self.menu)
         self.icon.activated.connect(self._activated)
+        app.aboutToQuit.connect(self.close_panel)
 
         self.show(hub.state())
         self.icon.show()
-        # The hub hands out updates on a queue; look at it twice a second.
+        # The hub hands out updates on a queue; look at it twice a second,
+        # and notice when the panel has been closed.
         self.timer = QtCore.QTimer()
         self.timer.timeout.connect(self._drain)
+        self.timer.timeout.connect(self.panel_open)
         self.timer.start(500)
 
     def _activated(self, reason) -> None:
         if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger:
-            self.open()
+            self.toggle_panel()
 
     def _drain(self) -> None:
         latest = None
@@ -226,17 +245,31 @@ class Tray:
                 title, text.format(level=level),
                 urgent.Critical if alert == "critical" else urgent.Warning, 15000)
 
-    def open(self) -> None:
-        """Show the panel: in a window of ours if we can, else in a browser."""
-        if not window_available():
-            launcher.open_in_browser(self.url)
-            return
-        if self.window is None:
-            self.window = _panel_window(self.url)
-            self.window.destroyed.connect(lambda: setattr(self, "window", None))
-        self.window.show()
-        self.window.raise_()
-        self.window.activateWindow()
+    def panel_open(self) -> bool:
+        """Whether a panel we started is still showing."""
+        if self.panel is not None and self.panel.poll() is not None:
+            self.panel = None
+        return self.panel is not None
+
+    def toggle_panel(self) -> None:
+        """Show the panel, or close it if it is showing.
+
+        Where the panel opens in a browser there is no window of ours to
+        close, and every click opens it again.
+        """
+        if not self.panel_open():
+            self.panel = launcher.open_panel(self.port)
+            self.panel_since = time.monotonic()
+        elif time.monotonic() - self.panel_since >= SETTLE_SECONDS:
+            self.close_panel()
+
+    def close_panel(self) -> None:
+        if self.panel_open():
+            self.panel.terminate()
+
+    def _name_panel_action(self) -> None:
+        self.panel_action.setText(
+            "Close Dendrite" if self.panel_open() else "Open Dendrite")
 
 
 def run_tray(hub: Hub, port: int = server.DEFAULT_PORT) -> int:
@@ -262,7 +295,7 @@ def run_tray(hub: Hub, port: int = server.DEFAULT_PORT) -> int:
         print(f"error: cannot listen on port {port}: {exc.strerror or exc}",
               file=sys.stderr)
         return 1
-    tray = Tray(app, hub, panel.url)  # noqa: F841 - lives as long as the loop
+    tray = Tray(app, hub, port)  # noqa: F841 - lives as long as the loop
     try:
         return app.exec()
     finally:

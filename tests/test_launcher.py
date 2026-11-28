@@ -36,6 +36,16 @@ class OpenInBrowser(unittest.TestCase):
         tab.assert_called_once_with(URL)
 
 
+class OpenPanel(unittest.TestCase):
+    def test_starts_this_copy_of_dendrite_on_the_given_port(self):
+        with mock.patch("subprocess.Popen") as popen:
+            process = launcher.open_panel(4000)
+        self.assertIs(process, popen.return_value)
+        command = popen.call_args.args[0]
+        self.assertEqual(command[0], launcher.sys.executable)
+        self.assertEqual(command[1:], ["-m", "dendrite", "gui", "--port", "4000"])
+
+
 class RunPanel(unittest.TestCase):
     def setUp(self):
         # Whether this machine has Qt's web engine must not decide the tests.

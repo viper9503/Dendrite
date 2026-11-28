@@ -5,6 +5,8 @@ skipped where Qt for Python is not installed.
 """
 
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -68,7 +70,7 @@ class TrayIcon(unittest.TestCase):
         patcher = mock.patch.object(desktop.QtWidgets.QSystemTrayIcon, "showMessage")
         self.message = patcher.start()
         self.addCleanup(patcher.stop)
-        self.tray = desktop.Tray(self.app, self.hub, "http://127.0.0.1:1/")
+        self.tray = desktop.Tray(self.app, self.hub, 3637)
         self.addCleanup(self.tray.timer.stop)
 
     def show(self, **headset):
@@ -113,11 +115,72 @@ class TrayIcon(unittest.TestCase):
         self.assertEqual(enable.call_count + disable.call_count, 2)
         self.assertEqual(enable.call_count, 1)
 
-    def test_without_the_web_engine_the_panel_opens_in_a_browser(self):
-        with mock.patch.object(desktop, "window_available", return_value=False), \
-                mock.patch.object(desktop.launcher, "open_in_browser") as browser:
-            self.tray.open()
-        browser.assert_called_once_with("http://127.0.0.1:1/")
+    def panel_process(self):
+        """Stands in for the process showing the panel: running until terminated."""
+        process = mock.Mock()
+        process.poll.return_value = None
+        process.terminate.side_effect = lambda: process.poll.configure_mock(return_value=-15)
+        return process
+
+    def a_while_later(self):
+        self.tray.panel_since -= desktop.SETTLE_SECONDS
+
+    def test_the_panel_opens_in_a_process_of_its_own_and_the_next_click_closes_it(self):
+        process = self.panel_process()
+        with mock.patch.object(desktop.launcher, "open_panel", return_value=process) as start:
+            self.tray.toggle_panel()
+            start.assert_called_once_with(3637)
+            self.assertTrue(self.tray.panel_open())
+            self.tray._name_panel_action()
+            self.assertEqual(self.tray.panel_action.text(), "Close Dendrite")
+
+            self.a_while_later()
+            self.tray.toggle_panel()
+            process.terminate.assert_called_once()
+            self.assertFalse(self.tray.panel_open())
+            self.assertEqual(start.call_count, 1)
+            self.tray._name_panel_action()
+            self.assertEqual(self.tray.panel_action.text(), "Open Dendrite")
+
+    def test_a_double_click_opens_the_panel_once_and_leaves_it_open(self):
+        process = self.panel_process()
+        with mock.patch.object(desktop.launcher, "open_panel", return_value=process) as start:
+            self.tray.toggle_panel()
+            self.tray.toggle_panel()
+        self.assertEqual(start.call_count, 1)
+        process.terminate.assert_not_called()
+        self.assertTrue(self.tray.panel_open())
+
+    def test_a_panel_closed_by_hand_can_be_opened_again(self):
+        first, second = self.panel_process(), self.panel_process()
+        with mock.patch.object(desktop.launcher, "open_panel", side_effect=[first, second]):
+            self.tray.toggle_panel()
+            first.poll.return_value = 0  # the user closed the window
+            self.tray.toggle_panel()
+        first.terminate.assert_not_called()
+        self.assertIs(self.tray.panel, second)
+
+    def test_quitting_takes_the_panel_along(self):
+        process = self.panel_process()
+        with mock.patch.object(desktop.launcher, "open_panel", return_value=process):
+            self.tray.toggle_panel()
+        self.tray.close_panel()
+        process.terminate.assert_called_once()
+        self.tray.close_panel()  # nothing left to close
+        process.terminate.assert_called_once()
+
+
+@unittest.skipUnless(desktop.tray_available(), "Qt for Python is not installed")
+class Footprint(unittest.TestCase):
+    def test_the_tray_process_does_not_load_the_browser_engine(self):
+        # It runs for the whole session; the engine is hundreds of megabytes.
+        script = ("import sys; from dendrite import desktop; desktop._application(); "
+                  "print(sorted(name for name in sys.modules if 'WebEngine' in name))")
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, timeout=60,
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        self.assertEqual(result.stdout.strip(), "[]", result.stderr)
 
 
 if __name__ == "__main__":
