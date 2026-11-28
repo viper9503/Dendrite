@@ -264,18 +264,23 @@
   display: none;
 }
 
+/* The effects move in steps, ten to twenty a second, and not once per
+   screen refresh. Every step is a frame for the browser and the desktop to
+   draw: run smoothly on a 180 Hz screen, this preview alone kept a quarter
+   to half of a processor core busy for as long as the page was open. */
+
 /* Breathing: fade out and back; with two colors they take turns. */
 .stage[data-effect="breathing"] .ring {
-  animation: breathe 4s ease-in-out infinite;
+  animation: breathe 4s steps(32) infinite;
 }
 
 .stage[data-effect="breathing"][data-colors="2"] .ring {
-  animation: breathe-pair 8s ease-in-out infinite;
+  animation: breathe-pair 8s steps(30) infinite;
 }
 
 .stage[data-effect="breathing"][data-colors="0"] .ring {
   background: hsl(var(--hue) 100% 55%);
-  animation: breathe 4s ease-in-out infinite, hue-cycle 24s steps(6) infinite;
+  animation: breathe 4s steps(32) infinite, hue-cycle 24s steps(6) infinite;
 }
 
 @keyframes breathe {
@@ -284,19 +289,20 @@
   }
 }
 
+/* The colors change places in one go while the ring is dark. */
 @keyframes breathe-pair {
   0%, 100% { background: var(--c1); opacity: var(--level); }
-  24% { background: var(--c1); opacity: 0.04; }
+  24% { background: var(--c1); opacity: 0.04; animation-timing-function: step-end; }
   26% { background: var(--c2); opacity: 0.04; }
   50% { background: var(--c2); opacity: var(--level); }
-  74% { background: var(--c2); opacity: 0.04; }
+  74% { background: var(--c2); opacity: 0.04; animation-timing-function: step-end; }
   76% { background: var(--c1); opacity: 0.04; }
 }
 
 /* Spectrum cycling: the whole ring drifts through the hues together. */
 .stage[data-effect="spectrum"] .ring {
   background: hsl(var(--hue) 100% 55%);
-  animation: hue-cycle 9s linear infinite;
+  animation: hue-cycle 9s steps(90) infinite;
 }
 
 @keyframes hue-cycle {
@@ -312,7 +318,7 @@
     from var(--angle),
     #ff2a2a, #ffd500, #3dff3d, #00e5ff, #3d5bff, #ff2ad4, #ff2a2a
   );
-  animation: wave-turn 3.2s linear infinite;
+  animation: wave-turn 3.2s steps(64) infinite;
 }
 
 .stage[data-effect="wave"] .speaker-right .ring {
@@ -327,6 +333,17 @@
   to {
     --angle: 360deg;
   }
+}
+
+/* Nobody watches a window in the background (main.js marks the page as
+   resting), so the picture holds still there and costs nothing. Breathing
+   would stop anywhere along its fade, dark included, so it rests lit. */
+:root[data-resting] .stage .ring {
+  animation-play-state: paused;
+}
+
+:root[data-resting] .stage[data-effect="breathing"] .ring {
+  animation: none;
 }
 
 /* -- Status tiles ----------------------------------------------------------- */

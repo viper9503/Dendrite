@@ -201,8 +201,30 @@ def check_speakers(run: Run) -> None:
     page.wait(0.5)
     check("wave direction", run.state("speakers")["direction"] == "right")
 
+    # The preview is only worth drawing for someone looking at the window.
+    ring = lambda what: page.js(  # noqa: E731
+        f"getComputedStyle(document.querySelector('.stage .ring:not(.ring-glow)')).{what}")
+
+    def in_front(yes: bool) -> None:
+        """Have the page find its window in front, or behind another one."""
+        page.js(f"document.hasFocus = () => {str(yes).lower()};"
+                f" dispatchEvent(new Event('{'focus' if yes else 'blur'}'))")
+        page.wait(0.2)
+
+    in_front(True)
+    check("the preview moves while the window is in front", ring("animationPlayState") == "running")
+    check("and in steps, not on every frame", "steps(" in ring("animationTimingFunction"),
+          ring("animationTimingFunction"))
+    in_front(False)
+    check("the preview holds still in the background", ring("animationPlayState") == "paused")
+
     effect("Breathing")
     page.wait(0.5)
+    lit = float(page.js("document.querySelector('.stage').style.getPropertyValue('--level')"))
+    check("breathing rests lit, never dark",
+          ring("animationName") == "none" and abs(float(ring("opacity")) - lit) < 0.01, ring("opacity"))
+    in_front(True)
+    check("and breathes again in front", ring("animationName") != "none", ring("animationName"))
     page.click(f'{PAGE} [aria-label="Colors"] button', "Two colors")
     page.wait(0.5)
     check("the second color is remembered", colors() == ["#ff9500", "#bf5af2"], colors())

@@ -34,6 +34,22 @@ function setUpThemeToggle() {
 }
 
 /**
+ * Moving pictures are for someone looking at them. While the window is in
+ * the background the page says so, and the stylesheets hold their
+ * animations still (see the lighting preview in widgets.css).
+ */
+function restInBackground() {
+  const update = () =>
+    document.documentElement.toggleAttribute(
+      "data-resting",
+      document.hidden || !document.hasFocus(),
+    );
+  for (const type of ["focus", "blur"]) addEventListener(type, update);
+  document.addEventListener("visibilitychange", update);
+  update();
+}
+
+/**
  * In its own window (see launcher.py) the panel should behave like an app:
  * the shortcuts that would open browser windows or tabs do nothing. In a
  * normal tab the browser keeps them, and this handler never sees them.
@@ -51,6 +67,7 @@ function actLikeAnApp() {
 async function start() {
   document.getElementById("brand").prepend(svg(icons.logo));
   setUpThemeToggle();
+  restInBackground();
   actLikeAnApp();
 
   const main = document.getElementById("main");
