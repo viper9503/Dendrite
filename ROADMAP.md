@@ -78,8 +78,9 @@ testing.
   panel open, 7 to 11% while a lighting effect is playing in front, and
   nothing once it is behind another window. Other desktops and graphics
   drivers have not been tried.
-- **The AUR package.** The recipe has not been built yet, for the same
-  reason (missing build tools).
+- **The AUR package.** The recipe builds, and namcap has only warnings
+  about the optional dependencies. The package itself has not been
+  installed system-wide yet, and it is not published.
 - **Low-battery warnings on a real low battery.** The logic is tested, and
   the tray icon runs on KDE Plasma; the headset has not been run down to
   20% to see the warning arrive.
