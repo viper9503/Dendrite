@@ -193,7 +193,8 @@ class Poking(unittest.TestCase):
 
     def setUp(self):
         from dendrite.hub import Hub
-        self.device = mock.Mock()
+        # Only what a plain device has: one that announces nothing by itself.
+        self.device = mock.Mock(spec=["read", "alive"])
         self.device.read.side_effect = lambda: {"present": True, "online": self.on}
         self.device.alive.side_effect = lambda: self.on
         self.on = True
