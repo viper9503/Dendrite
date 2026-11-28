@@ -1,7 +1,7 @@
 # Maintainer: Manay Lodha (viper9503 on GitHub)
 
 pkgname=dendrite-razer-git
-pkgver=0.4.0.r0.g0000000
+pkgver=0.4.1.r0.g0000000
 pkgrel=1
 pkgdesc="Control panel for Razer audio gear: BlackShark V3 X HyperSpeed headset and Nommo Chroma speakers"
 arch=('any')

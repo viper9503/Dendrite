@@ -108,6 +108,9 @@ The panel reads the effect and colors back from the speakers, so it always
 shows what they are really doing. The bass slider and the bass knob move
 together.
 
+The lighting preview moves while the window is in front and holds still
+behind other windows, so a panel left open costs nothing.
+
 ![The speakers page: lighting preview, effects, colors, equalizer preset and bass](docs/speakers.png)
 
 ### PC sound
@@ -147,10 +150,14 @@ dendrite tray --autostart on   # and at every login
 
 A headset in your system tray with its battery as a bar underneath: green,
 amber, then red. It turns red at 20% and warns you once, and once more at
-10%. A click opens the panel, and the menu has "Start at login" too. While
-only the tray is running the devices are asked once a minute, plus a short
-"are you on?" to the headset every few seconds if sound is set to follow
-it.
+10%. A click opens the panel and another closes it, and the menu has "Start
+at login" too. While only the tray is running the devices are asked once a
+minute, plus a short "are you on?" to the headset every few seconds if
+sound is set to follow it.
+
+The icon is meant to be left running: about 90 MB of memory and next to no
+processor time. The panel's window is a separate program that ends, and
+gives everything back, when it is closed.
 
 <p align="center">
   <img src="docs/tray.png" width="560" alt="The tray icon at different battery levels, on a dark and a light panel">
@@ -297,6 +304,7 @@ dendrite/
   hub.py        shared state, polling and change notifications
   server.py     HTTP API and static files
   desktop.py    tray icon and native window (the only part that needs Qt)
+  launcher.py   how the panel gets opened: window, browser app window or tab
   web/          the UI: plain ES modules and CSS, no build step
 tests/          protocol bytes, validation, the HTTP layer, the tray
 tools/          browser checks and the script that makes the screenshots

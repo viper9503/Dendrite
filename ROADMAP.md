@@ -73,9 +73,11 @@ testing.
 - **The Default equalizer preset.** On the test headset it reads -2 dB on
   the two highest bands, where Synapse's factory table says flat. Reset
   writes Synapse's flat curve.
-- **The native window.** Written against Qt WebEngine but not run yet: the
-  module was not installed on the development machine. Without it, the
-  panel opens in a browser window as before.
+- **The native window.** Runs on KDE Plasma (Wayland, NVIDIA), where its
+  cost was measured too: about half a percent of a processor core with the
+  panel open, 7 to 11% while a lighting effect is playing in front, and
+  nothing once it is behind another window. Other desktops and graphics
+  drivers have not been tried.
 - **The AUR package.** The recipe has not been built yet, for the same
   reason (missing build tools).
 - **Low-battery warnings on a real low battery.** The logic is tested, and
