@@ -24,6 +24,7 @@ from ..hidraw import DeviceNotFound, HidDevice, HidError, enumerate_devices
 
 PID_DONGLE = 0x057D
 PID_WIRED = 0x057C
+PID_XBOX = 0x0A5B
 REPORT_ID = 0x07
 REPORT_LEN = 64
 EVENT_REPORT_ID = 0x05
@@ -107,7 +108,7 @@ def is_event(report: bytes) -> bool:
 
 def find_node():
     """The hidraw node that takes commands."""
-    nodes = enumerate_devices(pids=(PID_DONGLE, PID_WIRED))
+    nodes = enumerate_devices(pids=(PID_DONGLE, PID_WIRED, PID_XBOX))
     if not nodes:
         raise DeviceNotFound("BlackShark V3 X dongle/headset not found")
     # The control collection lives on USB interface 0. With the headset
